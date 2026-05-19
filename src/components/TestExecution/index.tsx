@@ -28,6 +28,7 @@ const TestExecution: React.FC<Props> = ({ module_name, initialmodule_test_id, is
     filtered, currentRevision, isRevisionReadOnly, currentTest,
     isGlobalLoading, loadingMessage, isLockedByOther, lockRecord,
     stepImageUrls, markStepsSeen, virtualizerRef,
+    pendingScrollStepId, clearPendingScroll,
     handleStepUpdate, handleRemarksChange, handleFocus,
     openImagePreview, handleUndoAll, handleForceRelease, handleFinish,
     stats, steps, updatingStepIds, isUndoingAll,
@@ -42,22 +43,46 @@ const TestExecution: React.FC<Props> = ({ module_name, initialmodule_test_id, is
     getScrollElement: () => scrollRef.current,
     estimateSize: (index) => {
       const step = filtered[index];
-      if (!step) return 200;
+      if (!step) return 60;
       if (step.is_divider) return 36;
       const aL = Math.max(1, Math.ceil(step.action.length / 42));
       const eL = Math.max(1, Math.ceil(step.expected_result.length / 42));
-      return Math.max(200, 76 + aL * 20 + (step.action_image_urls?.length ? 84 : 0) + eL * 20 + (step.expected_image_urls?.length ? 84 : 0) + 64);
+      return Math.max(60, 76 + aL * 20 + (step.action_image_urls?.length ? 84 : 0) + eL * 20 + (step.expected_image_urls?.length ? 84 : 0) + 64);
     },
-    overscan: 5,
+    overscan: 8,
+    scrollPaddingStart: 40,
     measureElement: (el) => el.getBoundingClientRect().height,
   });
 
   useEffect(() => { virtualizerRef.current = rowVirtualizer; }, [rowVirtualizer, virtualizerRef]);
 
+  // ── Init scroll: fires when hook signals a target step to scroll to ────────
+  // By the time this effect runs, the virtualizer is mounted and virtualizerRef is populated.
+  // Double-RAF: first RAF ensures layout commit; second ensures paint.
+  // The 120 ms timeout fires a corrective scroll after TanStack Virtual measures item heights.
+  useEffect(() => {
+    if (!pendingScrollStepId) return;
+    let r1: number, r2: number, t: ReturnType<typeof setTimeout>;
+    r1 = requestAnimationFrame(() => {
+      r2 = requestAnimationFrame(() => {
+        const idx = filtered.findIndex((s) => s.stepId === pendingScrollStepId);
+        if (idx !== -1) {
+          rowVirtualizer.scrollToIndex(idx, { align: "start" });
+          t = setTimeout(() => {
+            const idx2 = filtered.findIndex((s) => s.stepId === pendingScrollStepId);
+            if (idx2 !== -1) rowVirtualizer.scrollToIndex(idx2, { align: "start" });
+          }, 120);
+        }
+        clearPendingScroll();
+      });
+    });
+    return () => { cancelAnimationFrame(r1); cancelAnimationFrame(r2); clearTimeout(t); };
+  // rowVirtualizer changes every render, exclude it from deps; filtered is the key dep
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingScrollStepId, filtered, clearPendingScroll]);
+
   const virtualItems  = rowVirtualizer.getVirtualItems();
   const totalSize     = rowVirtualizer.getTotalSize();
-  const paddingTop    = virtualItems.length > 0 ? (virtualItems[0]?.start ?? 0) : 0;
-  const paddingBottom = virtualItems.length > 0 ? totalSize - (virtualItems[virtualItems.length - 1]?.end ?? totalSize) : 0;
 
   useEffect(() => { markStepsSeen(virtualItems); }, [virtualItems, markStepsSeen]);
 
@@ -77,17 +102,19 @@ const TestExecution: React.FC<Props> = ({ module_name, initialmodule_test_id, is
   }, [steps]);
   const exportTestName = currentTest ? `${currentTest.serial_no}. ${currentTest.name}` : "test";
 
-  // ── Loading gate ─────────────────────────────────────────────────────────
-  if (isGlobalLoading)
+  // ── Render ───────────────────────────────────────────────────────────────
+  // NOTE: No early returns after hooks. All states rendered conditionally inside
+  // a single return so scrollRef always points to the same mounted DOM node.
+  if (isGlobalLoading) {
     return (
       <div className="flex flex-col items-center justify-center gap-3" style={{ height: "100dvh" }}>
         <Spinner />
         <p className="text-xs text-t-muted">{loadingMessage}</p>
       </div>
     );
+  }
 
-  // ── Locked by another user ───────────────────────────────────────────────
-  if (isLockedByOther)
+  if (isLockedByOther) {
     return (
       <div className="flex flex-col" style={{ height: "100dvh" }}>
         <Topbar title={currentTest?.name ?? "Test Execution"} subtitle={module_name} onBack={onBack} />
@@ -101,8 +128,8 @@ const TestExecution: React.FC<Props> = ({ module_name, initialmodule_test_id, is
         )}
       </div>
     );
+  }
 
-  // ── Main render ──────────────────────────────────────────────────────────
   return (
     <div className="flex flex-col" style={{ height: "100dvh" }}>
 
@@ -174,25 +201,25 @@ const TestExecution: React.FC<Props> = ({ module_name, initialmodule_test_id, is
       </div>
 
       {/* Scrollable content */}
-      <div ref={scrollRef} className="flex-1 overflow-y-auto overflow-x-hidden">
+      <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto">
         {filtered.length === 0 ? (
           <div className="text-center text-t-muted py-20 text-sm">No steps match your filter.</div>
         ) : (
           <>
-            {/* ── Desktop table ─────────────────────────────────────────── */}
-            <table className="hidden md:table w-full text-sm border-collapse table-fixed">
-              <thead className="sticky top-0 z-10">
-                <tr className="bg-bg-surface border-b border-(--border-color)">
-                  <th className="text-left px-2 py-2.5 text-xs font-semibold text-t-muted uppercase tracking-wider w-[6%]  border-r border-(--border-color)">S.No</th>
-                  <th className="text-left px-4 py-2.5 text-xs font-semibold text-t-muted uppercase tracking-wider w-[28%] border-r border-(--border-color)">Action</th>
-                  <th className="text-left px-4 py-2.5 text-xs font-semibold text-t-muted uppercase tracking-wider w-[28%] border-r border-(--border-color)">Expected Result</th>
-                  <th className="text-left px-3 py-2.5 text-xs font-semibold text-t-muted uppercase tracking-wider w-[13%] border-r border-(--border-color)">Remarks</th>
-                  <th className="text-center px-2 py-2.5 text-xs font-semibold text-t-muted uppercase tracking-wider w-[11%] border-r border-(--border-color)">Status</th>
-                  <th className="text-center px-2 py-2.5 text-xs font-semibold text-t-muted uppercase tracking-wider w-[14%]">Result</th>
-                </tr>
-              </thead>
-              <tbody>
-                {paddingTop > 0 && <tr aria-hidden><td colSpan={6} style={{ height: paddingTop, padding: 0 }} /></tr>}
+            {/* ── Desktop grid ─────────────────────────────────────────── */}
+            <div className="hidden md:block w-full text-sm">
+              {/* Sticky header */}
+              <div className="sticky top-0 z-10 grid border-b border-(--border-color)"
+                style={{ backgroundColor: "var(--bg-surface)", gridTemplateColumns: "6% 28% 28% 13% 11% 14%" }}>
+                <div className="px-2 py-2.5 text-xs font-semibold text-t-muted uppercase tracking-wider border-r border-(--border-color)">S.No</div>
+                <div className="px-4 py-2.5 text-xs font-semibold text-t-muted uppercase tracking-wider border-r border-(--border-color)">Action</div>
+                <div className="px-4 py-2.5 text-xs font-semibold text-t-muted uppercase tracking-wider border-r border-(--border-color)">Expected Result</div>
+                <div className="px-3 py-2.5 text-xs font-semibold text-t-muted uppercase tracking-wider border-r border-(--border-color)">Remarks</div>
+                <div className="px-2 py-2.5 text-xs font-semibold text-t-muted uppercase tracking-wider text-center border-r border-(--border-color)">Status</div>
+                <div className="px-2 py-2.5 text-xs font-semibold text-t-muted uppercase tracking-wider text-center">Result</div>
+              </div>
+              {/* Virtual rows container */}
+              <div style={{ height: `${totalSize}px`, position: "relative", width: "100%" }}>
                 {virtualItems.map((vItem) => {
                   const step = filtered[vItem.index];
                   if (!step) return null;
@@ -200,19 +227,19 @@ const TestExecution: React.FC<Props> = ({ module_name, initialmodule_test_id, is
                     const level = getDividerLevel(step);
                     const s     = DIVIDER_LEVELS[level] ?? DIVIDER_LEVELS[1];
                     return (
-                      <tr ref={rowVirtualizer.measureElement} data-index={vItem.index} key={step.stepId}
-                        className="border-b border-(--border-color)" style={s.bgStyle}>
-                        <td colSpan={6} className={`py-2 ${s.indent} ${s.border}`}>
-                          <div className="flex items-center gap-2">
-                            <span className={`rounded-full ${s.dot} inline-block shrink-0`} style={{ width: level === 1 ? 6 : level === 2 ? 5 : 4, height: level === 1 ? 6 : level === 2 ? 5 : 4 }} />
-                            <span className={`${s.size} ${s.text}`}>{cleanDividerLabel(step.action)}</span>
-                          </div>
-                        </td>
-                      </tr>
+                      <div ref={rowVirtualizer.measureElement} data-index={vItem.index} key={step.stepId}
+                        className={`border-b border-(--border-color) py-2 ${s.indent} ${s.border}`}
+                        style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${vItem.start}px)`, ...s.bgStyle }}>
+                        <div className="flex items-center gap-2">
+                          <span className={`rounded-full ${s.dot} inline-block shrink-0`} style={{ width: level === 1 ? 6 : level === 2 ? 5 : 4, height: level === 1 ? 6 : level === 2 ? 5 : 4 }} />
+                          <span className={`${s.size} ${s.text}`}>{cleanDividerLabel(step.action)}</span>
+                        </div>
+                      </div>
                     );
                   }
                   return (
                     <TableStepRow ref={rowVirtualizer.measureElement} data-index={vItem.index} key={step.stepId}
+                      style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${vItem.start}px)` }}
                       step={step} initialRemarks={step.remarks ?? ""}
                       actionImageUrls={stepImageUrls[step.stepId]?.actionUrls   ?? EMPTY_URLS}
                       expectedImageUrls={stepImageUrls[step.stepId]?.expectedUrls ?? EMPTY_URLS}
@@ -223,9 +250,8 @@ const TestExecution: React.FC<Props> = ({ module_name, initialmodule_test_id, is
                     />
                   );
                 })}
-                {paddingBottom > 0 && <tr aria-hidden><td colSpan={6} style={{ height: paddingBottom, padding: 0 }} /></tr>}
-              </tbody>
-            </table>
+              </div>
+            </div>
 
             {/* ── Mobile cards ──────────────────────────────────────────── */}
             <div className="md:hidden flex flex-col">
@@ -233,7 +259,7 @@ const TestExecution: React.FC<Props> = ({ module_name, initialmodule_test_id, is
                 <div className="px-3 py-2 border-r border-(--border-color)"><span className="text-[10px] font-semibold text-t-muted uppercase tracking-wider">S.No</span></div>
                 <div className="px-3 py-2"><span className="text-[10px] font-semibold text-t-muted uppercase tracking-wider">Step Details</span></div>
               </div>
-              <div style={{ height: totalSize, position: "relative" }}>
+              <div style={{ height: `${totalSize}px`, position: "relative", width: "100%" }}>
                 {virtualItems.map((vItem) => {
                   const step = filtered[vItem.index];
                   if (!step) return null;

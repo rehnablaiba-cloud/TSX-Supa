@@ -84,7 +84,10 @@ export function useExecutionController({ module_name, currentMtId, isAdmin, onBa
   const filteredRef          = useRef<ExecutionStep[]>([]);
   const pendingInitScrollRef = useRef<string | null>(null);
   const initScrollFiredRef   = useRef(false);
+  // virtualizerRef: index.tsx populates this; scrollToStep uses it for live interactions
   const virtualizerRef       = useRef<{ scrollToIndex: (idx: number, opts?: any) => void } | null>(null);
+  // pendingScrollStepId: set by hook, consumed by index.tsx with double-RAF after virtualizer mounts
+  const [pendingScrollStepId, setPendingScrollStepId] = useState<string | null>(null);
 
   const scrollToStep = useCallback((stepId: string) => {
     const tryScroll = () => {
@@ -212,7 +215,7 @@ export function useExecutionController({ module_name, currentMtId, isAdmin, onBa
       return;
     }
 
-    const isRevReadOnly = !!(contextData.current_revision && contextData.current_revision.id !== contextData.active_revisions?.[currentMtId]?.id);
+    const isRevReadOnly = !isVisibleNow;
     isReadOnlyRef.current = isRevReadOnly;
 
     if (!isRevReadOnly) {
@@ -227,13 +230,17 @@ export function useExecutionController({ module_name, currentMtId, isAdmin, onBa
   }, [contextData, stepResultsData, currentMtId]);
 
   // ── Init scroll (fires once after dataInitialized flips) ─────────────────
+  // We deliberately do NOT call scrollToStep here — the virtualizer's scrollToIndex
+  // isn't available yet (virtualizerRef is null until index.tsx mounts and runs its effect).
+  // Instead we expose pendingScrollStepId which index.tsx watches with a double-RAF guard.
   useEffect(() => {
     if (!dataInitialized || initScrollFiredRef.current) return;
     const target = pendingInitScrollRef.current;
     if (!target) return;
-    initScrollFiredRef.current = true;
-    scrollToStep(target);
-  }, [dataInitialized, scrollToStep]);
+    initScrollFiredRef.current   = true;
+    pendingInitScrollRef.current = null;
+    setPendingScrollStepId(target);
+  }, [dataInitialized]);
 
   // ── Flush pending writes ──────────────────────────────────────────────────
   const flushPending = useCallback(async () => {
@@ -463,7 +470,7 @@ export function useExecutionController({ module_name, currentMtId, isAdmin, onBa
   }, [steps]);
 
   // ── Loading gate ──────────────────────────────────────────────────────────
-  const isRevisionReadOnly = !!(contextData?.current_revision && contextData?.current_revision?.id !== contextData?.active_revisions?.[currentMtId]?.id);
+  const isRevisionReadOnly = !isVisible;
 
   const isGlobalLoading =
     lockQuery.isLoading ||
@@ -486,6 +493,8 @@ export function useExecutionController({ module_name, currentMtId, isAdmin, onBa
     isLockedByOther, lockRecord,
     stepImageUrls, seenStepIds, markStepsSeen,
     virtualizerRef,
+    pendingScrollStepId,
+    clearPendingScroll: () => setPendingScrollStepId(null),
     handleStepUpdate, handleRemarksChange, handleFocus,
     openImagePreview, handleUndoAll, handleForceRelease, handleFinish,
     flushPending,
