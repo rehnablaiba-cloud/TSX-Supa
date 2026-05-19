@@ -4,20 +4,26 @@ import path from "path";
 import { VitePWA } from "vite-plugin-pwa";
 
 // ─── Micro-packages merged to avoid HTTP/2 request overhead ───────────────────
-// CRITICAL: Do NOT include any package that depends on React here.
-// react-is, use-sync-external-store, react-redux, router are React-dependent
-// and caused a circular chunk crash — they belong in vendor-react instead.
+// Do NOT include any package that depends on React.
+// react-is, use-sync-external-store, react-redux, router caused a circular
+// chunk crash when merged here — they live in vendor-react instead.
 const TINY_PACKAGES = [
-  "clsx",
-  "tslib",
-  "uuid",
-  "tiny-invariant",
-  "raf",
-  "performance-now",
-  "internmap",
-  "eventemitter3",
-  "d3-path",
-  "d3-interpolate",
+  "clsx", "tslib", "uuid", "tiny-invariant",
+  "raf", "performance-now", "internmap",
+  "eventemitter3", "d3-path", "d3-interpolate",
+];
+
+// Heavy chunks excluded from PWA precache.
+// Used in manifestTransforms (operates on resolved URLs, not globs —
+// more reliable than globIgnores which depends on fast-glob path resolution).
+const HEAVY_CHUNK_NAMES = [
+  "vendor-jspdf",
+  "vendor-docx",
+  "vendor-html2canvas",
+  "vendor-charts",
+  "vendor-canvg",
+  "vendor-gsap",
+  "vendor-excel",
 ];
 
 export default defineConfig({
@@ -26,23 +32,24 @@ export default defineConfig({
     VitePWA({
       registerType: "autoUpdate",
       workbox: {
-        // Patterns are relative to the dist output dir.
-        // The ** prefix is required — workbox resolves globs from dist root,
-        // not relative to a subdirectory.
-        globIgnores: [
-          "**/vendor-jspdf-*.js",
-          "**/vendor-docx-*.js",
-          "**/vendor-html2canvas-*.js",
-          "**/vendor-charts-*.js",
-          "**/vendor-canvg-*.js",
-          "**/vendor-gsap-*.js",
-          "**/vendor-excel-*.js",
+        // manifestTransforms runs AFTER workbox enumerates all files.
+        // It receives the full resolved manifest and filters it directly —
+        // no glob matching involved, so no path resolution edge cases.
+        // This is why it works when globIgnores silently fails.
+        manifestTransforms: [
+          (entries) => ({
+            manifest: entries.filter(
+              (entry) =>
+                !HEAVY_CHUNK_NAMES.some((name) => entry.url.includes(name))
+            ),
+            warnings: [],
+          }),
         ],
         runtimeCaching: [
           {
-            // CRITICAL: urlPattern is serialized into sw.js by workbox.
-            // It runs inside the service worker scope — it cannot reference
-            // any variable from vite.config.ts. The array MUST be inlined here.
+            // CRITICAL: this function is serialized into sw.js by workbox.
+            // It runs in the service worker scope — HEAVY_CHUNK_NAMES from
+            // vite.config.ts does NOT exist there. Array must be inlined.
             urlPattern: ({ url }) =>
               [
                 "vendor-jspdf",
@@ -72,6 +79,10 @@ export default defineConfig({
   },
 
   build: {
+    // es2020 eliminates core-js polyfills for modern API targets.
+    // If vendor-core-js still appears after this, a .browserslistrc or
+    // browserslist field in package.json is overriding this setting —
+    // add the .browserslistrc file from this output to fix that.
     target: "es2020",
     chunkSizeWarningLimit: 500,
     modulePreload: { polyfill: true },
@@ -85,11 +96,6 @@ export default defineConfig({
           const pkg = match ? match[1] : "vendor";
 
           // ── CRITICAL / EAGER ───────────────────────────────────────────
-          // react-is, use-sync-external-store, react-redux, and router all
-          // depend on React internally. Merging them into vendor-tiny causes
-          // a circular chunk where vendor-tiny loads before vendor-react,
-          // crashing with "Cannot set properties of undefined (Children)".
-          // Keep them here, co-located with React itself.
           if (
             [
               "react", "react-dom", "react-router", "react-router-dom",
@@ -101,7 +107,6 @@ export default defineConfig({
           if (["@tanstack", "tanstack"].some((n) => pkg.includes(n)))
             return "vendor-tanstack";
 
-          // Supabase ecosystem — all auth-adjacent, load together
           if (
             pkg.includes("supabase") ||
             ["postgrest-js", "realtime-js", "storage-js",
@@ -112,8 +117,7 @@ export default defineConfig({
           if (["jspdf", "jspdf-autotable", "dompurify"].includes(pkg))
             return "vendor-jspdf";
 
-          if (pkg === "docx")
-            return "vendor-docx";
+          if (pkg === "docx") return "vendor-docx";
 
           if (pkg === "html2canvas" || pkg === "html2canvas-pro")
             return "vendor-html2canvas";
@@ -128,8 +132,7 @@ export default defineConfig({
           if (["xlsx", "sheetjs", "exceljs"].includes(pkg))
             return "vendor-excel";
 
-          if (pkg === "gsap")
-            return "vendor-gsap";
+          if (pkg === "gsap") return "vendor-gsap";
 
           // ── UTILITIES ──────────────────────────────────────────────────
           if (
@@ -137,13 +140,11 @@ export default defineConfig({
              "date-fns", "es-toolkit"].includes(pkg)
           ) return "vendor-utils";
 
-          // State — redux + immer, no React dep at module level
           if (["redux", "toolkit", "immer", "reselect"].includes(pkg))
             return "vendor-state";
 
           // ── MICRO-PACKAGES → merged, zero React deps ───────────────────
-          if (TINY_PACKAGES.includes(pkg))
-            return "vendor-tiny";
+          if (TINY_PACKAGES.includes(pkg)) return "vendor-tiny";
 
           return `vendor-${pkg}`;
         },

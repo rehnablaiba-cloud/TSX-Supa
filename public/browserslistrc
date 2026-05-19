@@ -1,0 +1,12 @@
+# Targets modern browsers only.
+# This prevents @babel/preset-env and core-js from injecting polyfills
+# for APIs that are already natively available.
+# Without this file, Babel uses its own defaults which target ES5/ES2015,
+# producing the ~19 KB vendor-core-js chunk even when vite build.target
+# is set to es2020.
+
+Chrome >= 87
+Firefox >= 78
+Safari >= 14
+Edge >= 88
+Opera >= 73
