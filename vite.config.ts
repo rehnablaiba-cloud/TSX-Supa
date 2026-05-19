@@ -4,34 +4,20 @@ import path from "path";
 import { VitePWA } from "vite-plugin-pwa";
 
 // ─── Micro-packages merged to avoid HTTP/2 request overhead ───────────────────
+// CRITICAL: Do NOT include any package that depends on React here.
+// react-is, use-sync-external-store, react-redux, router are React-dependent
+// and caused a circular chunk crash — they belong in vendor-react instead.
 const TINY_PACKAGES = [
-  // original
-  "clsx", "tslib", "uuid", "tiny-invariant",
-  "react-is", "use-sync-external-store", "raf",
-  // from build log (all under 2 KB gzip)
-  "redux-thunk",
-  "react-virtual",
+  "clsx",
+  "tslib",
+  "uuid",
+  "tiny-invariant",
+  "raf",
   "performance-now",
   "internmap",
-  "runtime",
-  "react-redux",
+  "eventemitter3",
   "d3-path",
   "d3-interpolate",
-  "reselect",
-  "eventemitter3",
-  "router",
-];
-
-// ─── Heavy chunks excluded from PWA precache ──────────────────────────────────
-// Pattern must include the hash wildcard: assets/vendor-NAME-*.js
-const HEAVY_CHUNKS = [
-  "vendor-jspdf",
-  "vendor-docx",
-  "vendor-html2canvas",
-  "vendor-charts",
-  "vendor-canvg",   // jspdf's SVG dep — pulled in transitively
-  "vendor-gsap",
-  "vendor-excel",
 ];
 
 export default defineConfig({
@@ -40,18 +26,33 @@ export default defineConfig({
     VitePWA({
       registerType: "autoUpdate",
       workbox: {
-        // Exclude heavy non-critical chunks from precache.
-        // Vite hashes filenames (vendor-jspdf-XXXXX.js) so the pattern
-        // must include the wildcard before .js — without it the glob
-        // silently misses every file and precaches everything.
-        globIgnores: HEAVY_CHUNKS.map((name) => `assets/${name}-*.js`),
-
+        // Patterns are relative to the dist output dir.
+        // The ** prefix is required — workbox resolves globs from dist root,
+        // not relative to a subdirectory.
+        globIgnores: [
+          "**/vendor-jspdf-*.js",
+          "**/vendor-docx-*.js",
+          "**/vendor-html2canvas-*.js",
+          "**/vendor-charts-*.js",
+          "**/vendor-canvg-*.js",
+          "**/vendor-gsap-*.js",
+          "**/vendor-excel-*.js",
+        ],
         runtimeCaching: [
           {
-            // Heavy libs cache themselves on first actual use (CacheFirst).
-            // 30-day expiry — safe because Vite content-hashes the filenames.
+            // CRITICAL: urlPattern is serialized into sw.js by workbox.
+            // It runs inside the service worker scope — it cannot reference
+            // any variable from vite.config.ts. The array MUST be inlined here.
             urlPattern: ({ url }) =>
-              HEAVY_CHUNKS.some((name) => url.pathname.includes(name)),
+              [
+                "vendor-jspdf",
+                "vendor-docx",
+                "vendor-html2canvas",
+                "vendor-charts",
+                "vendor-canvg",
+                "vendor-gsap",
+                "vendor-excel",
+              ].some((name) => url.pathname.includes(name)),
             handler: "CacheFirst",
             options: {
               cacheName: "heavy-libraries",
@@ -71,16 +72,8 @@ export default defineConfig({
   },
 
   build: {
-    // Target modern browsers — eliminates the vendor-core-js polyfill bundle
-    // (~18 KB gzip). Supports Chrome 85+, Safari 14+, Firefox 79+.
     target: "es2020",
-
-    // Once splits are correct no chunk should exceed 500 KB.
-    // Keep at 500 (Vite default) so warnings surface real problems.
     chunkSizeWarningLimit: 500,
-
-    // Automatically injects <link rel="modulepreload"> for critical chunks
-    // so the browser fetches vendor-react before it discovers them via parsing.
     modulePreload: { polyfill: true },
 
     rollupOptions: {
@@ -91,23 +84,31 @@ export default defineConfig({
           const match = id.match(/node_modules\/(?:@[^\/]+\/)?([^\/]+)/);
           const pkg = match ? match[1] : "vendor";
 
-          // ── CRITICAL / EAGER ── loaded on every route ──────────────────
+          // ── CRITICAL / EAGER ───────────────────────────────────────────
+          // react-is, use-sync-external-store, react-redux, and router all
+          // depend on React internally. Merging them into vendor-tiny causes
+          // a circular chunk where vendor-tiny loads before vendor-react,
+          // crashing with "Cannot set properties of undefined (Children)".
+          // Keep them here, co-located with React itself.
           if (
-            ["react", "react-dom", "react-router", "react-router-dom", "scheduler"].includes(pkg)
+            [
+              "react", "react-dom", "react-router", "react-router-dom",
+              "scheduler", "react-is", "use-sync-external-store",
+              "react-redux", "router",
+            ].includes(pkg)
           ) return "vendor-react";
 
           if (["@tanstack", "tanstack"].some((n) => pkg.includes(n)))
             return "vendor-tanstack";
 
-          // Supabase ecosystem — all lazy after auth bootstrap
+          // Supabase ecosystem — all auth-adjacent, load together
           if (
             pkg.includes("supabase") ||
-            ["postgrest-js", "realtime-js", "storage-js", "functions-js", "auth-js"].includes(pkg)
+            ["postgrest-js", "realtime-js", "storage-js",
+             "functions-js", "auth-js"].includes(pkg)
           ) return "vendor-supabase";
 
           // ── HEAVY / LAZY ── excluded from PWA precache ─────────────────
-          // These must only be imported via dynamic import() in the app.
-          // e.g. const { jsPDF } = await import('jspdf')
           if (["jspdf", "jspdf-autotable", "dompurify"].includes(pkg))
             return "vendor-jspdf";
 
@@ -117,34 +118,33 @@ export default defineConfig({
           if (pkg === "html2canvas" || pkg === "html2canvas-pro")
             return "vendor-html2canvas";
 
-          // canvg is a transitive dep of jspdf (SVG rendering).
-          // Isolate it so it stays out of the eager load path.
           if (pkg === "canvg" || pkg === "svgcanvas")
             return "vendor-canvg";
 
-          if (["recharts", "d3", "d3-shape", "d3-scale", "victory-vendor"].includes(pkg))
-            return "vendor-charts";
+          if (
+            ["recharts", "d3", "d3-shape", "d3-scale", "victory-vendor"].includes(pkg)
+          ) return "vendor-charts";
 
           if (["xlsx", "sheetjs", "exceljs"].includes(pkg))
             return "vendor-excel";
 
-          // GSAP — animations are non-critical; isolate and exclude from precache
           if (pkg === "gsap")
             return "vendor-gsap";
 
           // ── UTILITIES ──────────────────────────────────────────────────
-          if (["lodash", "lodash-es", "moment", "dayjs", "date-fns", "es-toolkit"].includes(pkg))
-            return "vendor-utils";
+          if (
+            ["lodash", "lodash-es", "moment", "dayjs",
+             "date-fns", "es-toolkit"].includes(pkg)
+          ) return "vendor-utils";
 
-          // State management — small but used everywhere, keep together
-          if (["redux", "redux-toolkit", "toolkit", "immer"].includes(pkg))
+          // State — redux + immer, no React dep at module level
+          if (["redux", "toolkit", "immer", "reselect"].includes(pkg))
             return "vendor-state";
 
-          // ── MICRO-PACKAGES → merged to reduce HTTP/2 request count ─────
+          // ── MICRO-PACKAGES → merged, zero React deps ───────────────────
           if (TINY_PACKAGES.includes(pkg))
             return "vendor-tiny";
 
-          // Catch-all: each remaining package gets its own chunk
           return `vendor-${pkg}`;
         },
       },
