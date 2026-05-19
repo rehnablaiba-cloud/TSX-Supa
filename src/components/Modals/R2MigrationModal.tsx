@@ -245,19 +245,18 @@ async function chunkedDeepDiff(
     return { result: "failed", dbCount: dbRows.length, detail: `Count mismatch: R2=${r2Rows.length} DB=${dbRows.length}` }
   }
 
+  // action_image_urls / expected_image_urls are intentionally baked into R2
+  // at migration time and are never stored in the DB — exclude them from the
+  // diff so a migrated revision doesn't permanently show deep_diff_failed.
+  const R2_ONLY_FIELDS = new Set(["action_image_urls", "expected_image_urls"])
+
   const normalize = (row: Record<string, unknown>): string => {
-    const allKeys = Array.from(new Set([
-      ...Object.keys(row),
-      "action_image_urls",
-      "expected_image_urls",
-    ])).sort()
+    const allKeys = Object.keys(row)
+      .filter((k) => !R2_ONLY_FIELDS.has(k))
+      .sort()
     const out: Record<string, unknown> = {}
     for (const k of allKeys) {
-      if (k === "action_image_urls" || k === "expected_image_urls") {
-        out[k] = Array.isArray(row[k]) ? row[k] : []
-      } else {
-        out[k] = row[k] ?? null
-      }
+      out[k] = row[k] ?? null
     }
     return JSON.stringify(out)
   }
