@@ -27,7 +27,7 @@ const TestExecution: React.FC<Props> = ({ module_name, initialmodule_test_id, is
     focusedStepId, imagePreview, setImagePreview,
     filtered, currentRevision, isRevisionReadOnly, currentTest,
     isGlobalLoading, loadingMessage, isLockedByOther, lockRecord,
-    stepImageUrls, markStepsSeen, virtualizerRef,
+    virtualizerRef,
     pendingScrollStepId, clearPendingScroll,
     handleStepUpdate, handleRemarksChange, handleFocus,
     openImagePreview, handleUndoAll, handleForceRelease, handleFinish,
@@ -93,31 +93,28 @@ const TestExecution: React.FC<Props> = ({ module_name, initialmodule_test_id, is
   // (idx !== -1). If filtered is still empty when the effect fires, we leave
   // pendingScrollStepId set so the effect retries automatically when filtered
   // updates (it's in the dependency array).
-// ── Init scroll ──────────────────────────────────────────────────────────
-useEffect(() => {
-  if (!pendingScrollStepId || isGlobalLoading) return;   // ← guard added
-  let r1: number, r2: number, t: ReturnType<typeof setTimeout>;
-  r1 = requestAnimationFrame(() => {
-    r2 = requestAnimationFrame(() => {
-      const idx = filtered.findIndex((s) => s.stepId === pendingScrollStepId);
-      if (idx !== -1) {
-        rowVirtualizer.scrollToIndex(idx, { align: "center" });
-        t = setTimeout(() => {
-          const idx2 = filtered.findIndex((s) => s.stepId === pendingScrollStepId);
-          if (idx2 !== -1) rowVirtualizer.scrollToIndex(idx2, { align: "center" });
-        }, 120);
-        clearPendingScroll();
-      }
+  useEffect(() => {
+    if (!pendingScrollStepId || isGlobalLoading) return;
+    let r1: number, r2: number, t: ReturnType<typeof setTimeout>;
+    r1 = requestAnimationFrame(() => {
+      r2 = requestAnimationFrame(() => {
+        const idx = filtered.findIndex((s) => s.stepId === pendingScrollStepId);
+        if (idx !== -1) {
+          rowVirtualizer.scrollToIndex(idx, { align: "center" });
+          t = setTimeout(() => {
+            const idx2 = filtered.findIndex((s) => s.stepId === pendingScrollStepId);
+            if (idx2 !== -1) rowVirtualizer.scrollToIndex(idx2, { align: "center" });
+          }, 120);
+          clearPendingScroll();
+        }
+      });
     });
-  });
-  return () => { cancelAnimationFrame(r1); cancelAnimationFrame(r2); clearTimeout(t); };
-// eslint-disable-next-line react-hooks/exhaustive-deps
-}, [pendingScrollStepId, filtered, clearPendingScroll, isGlobalLoading]); // ← dep added
+    return () => { cancelAnimationFrame(r1); cancelAnimationFrame(r2); clearTimeout(t); };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingScrollStepId, filtered, clearPendingScroll, isGlobalLoading]);
 
   const virtualItems = rowVirtualizer.getVirtualItems();
   const totalSize    = rowVirtualizer.getTotalSize();
-
-  useEffect(() => { markStepsSeen(virtualItems); }, [virtualItems, markStepsSeen]);
 
   // ── Export ───────────────────────────────────────────────────────────────
   const stepsAsRaw = useMemo<RawStepResult[]>(
@@ -280,8 +277,8 @@ useEffect(() => {
                         <TableStepRow ref={rowVirtualizer.measureElement} data-index={vItem.index} key={step.stepId}
                           style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${vItem.start}px)` }}
                           step={step} initialRemarks={step.remarks ?? ""}
-                          actionImageUrls={stepImageUrls[step.stepId]?.actionUrls   ?? EMPTY_URLS}
-                          expectedImageUrls={stepImageUrls[step.stepId]?.expectedUrls ?? EMPTY_URLS}
+                          actionImageUrls={step.action_image_urls   ?? EMPTY_URLS}
+                          expectedImageUrls={step.expected_image_urls ?? EMPTY_URLS}
                           isFocused={focusedStepId === step.stepId}
                           isUpdating={updatingStepIds.has(step.stepId)} isReadOnly={isRevisionReadOnly}
                           onUpdate={handleStepUpdate} onFocus={handleFocus}
@@ -322,8 +319,8 @@ useEffect(() => {
                         <div ref={rowVirtualizer.measureElement} data-index={vItem.index} key={step.stepId}
                           style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${vItem.start}px)`, padding: "0 12px 8px", zIndex: 2 }}>
                           <MobileStepCard step={step} initialRemarks={step.remarks ?? ""}
-                            actionImageUrls={stepImageUrls[step.stepId]?.actionUrls   ?? EMPTY_URLS}
-                            expectedImageUrls={stepImageUrls[step.stepId]?.expectedUrls ?? EMPTY_URLS}
+                            actionImageUrls={step.action_image_urls   ?? EMPTY_URLS}
+                            expectedImageUrls={step.expected_image_urls ?? EMPTY_URLS}
                             isFocused={focusedStepId === step.stepId}
                             isUpdating={updatingStepIds.has(step.stepId)} isReadOnly={isRevisionReadOnly}
                             onUpdate={handleStepUpdate} onFocus={handleFocus}
