@@ -24,7 +24,7 @@ import Sidebar from "./components/Layout/Sidebar";
 import MobileNav from "./components/Layout/MobileNav";
 import Dashboard from "./components/Dashboard/Dashboard";
 import ModuleDashboard from "./components/ModuleDashboard/ModuleDashboard";
-import TestExecution from "./components/TestExecution/TestExecution";
+import TestExecution from "./components/TestExecution";
 import TestReport from "./components/TestReport/TestReport";
 import UsersPanel from "./components/Users/UsersPanel";
 import AuditLog from "./components/AuditLog/AuditLog";
@@ -34,6 +34,7 @@ import { fetchModuleOptions } from "./lib/rpc";
 import { QK, STALE, GC } from "./lib/queryClient";
 import { Module } from "./types";
 
+
 type Page =
   | "dashboard"
   | "module"
@@ -42,18 +43,22 @@ type Page =
   | "users"
   | "audit_log";
 
+
 // ─── AppInner ─────────────────────────────────────────────────────────────────
+
 
 const AppInner: React.FC = () => {
   const { isLoading: authLoading, isAuthenticated, user } = useAuth();
   const { log }         = useSessionLog();
   const queryClient     = useQueryClient();
 
+
   const [page, setPage]                         = useState<Page>("dashboard");
   const [selectedmodule_name, setSelectedmodule_name] = useState<string | null>(null);
   const [selectedTestId, setSelectedTestId]     = useState<string | null>(null);
   const [installPrompt, setInstallPrompt]       = useState<any>(null);
   const [showInstall, setShowInstall]           = useState(false);
+
 
   // ── Install prompt ──────────────────────────────────────────────────────
   useEffect(() => {
@@ -70,6 +75,7 @@ const AppInner: React.FC = () => {
     return () => window.removeEventListener("beforeinstallprompt", handler);
   }, []);
 
+
   const handleInstall = async () => {
     if (!installPrompt) return;
     installPrompt.prompt();
@@ -77,7 +83,9 @@ const AppInner: React.FC = () => {
     if (outcome === "accepted") setShowInstall(false);
   };
 
+
   const isAdmin = user?.role === "admin";
+
 
   // ── Auth log ────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -89,37 +97,23 @@ const AppInner: React.FC = () => {
     );
   }, [isAuthenticated]); // eslint-disable-line react-hooks/exhaustive-deps
 
+
   // ── Modules — useQuery replaces manual fetch + useState ─────────────────
-  //
-  // fetchModuleOptions() returns { name: string }[] from the modules table.
-  // The Module type used by Sidebar expects { name: string } at minimum —
-  // if Module has additional fields (description etc.), cast as shown below.
-  //
-  // Cache key: QK.moduleOptions() = ['moduleOptions']
-  // staleTime: 5 min — modules list changes rarely
-  // gcTime:    30 min — survives route changes and remounts within a session
-  //
-  // The Realtime subscription below invalidates this key on any modules
-  // table change — no manual refetch callback needed.
   const modulesQuery = useQuery({
     queryKey:  QK.moduleOptions(),
     queryFn:   fetchModuleOptions,
-    enabled:   isAuthenticated,   // don't run before auth is confirmed
+    enabled:   isAuthenticated,
     staleTime: STALE.modules,
     gcTime:    GC.modules,
   });
 
-  // Cast ModuleOption[] → Module[] for Sidebar compatibility.
-  // fetchModuleOptions returns { name: string }[] which satisfies Module
-  // as long as Module only requires `name`. If Module requires more fields,
-  // extend fetchModuleOptions or cast with defaults here.
   const modules = (modulesQuery.data ?? []) as unknown as Module[];
 
+
   // ── Realtime — modules table ────────────────────────────────────────────
-  // Invalidates QK.moduleOptions() on any INSERT/UPDATE/DELETE.
-  // TanStack refetches automatically if the query is currently stale.
   useEffect(() => {
     if (!isAuthenticated) return;
+
 
     const channel = supabase
       .channel("modules_realtime")
@@ -139,8 +133,10 @@ const AppInner: React.FC = () => {
         );
       });
 
+
     return () => { supabase.removeChannel(channel); };
   }, [isAuthenticated, queryClient]); // eslint-disable-line react-hooks/exhaustive-deps
+
 
   // ── Auth gate ───────────────────────────────────────────────────────────
   if (authLoading) {
@@ -151,10 +147,13 @@ const AppInner: React.FC = () => {
     );
   }
 
+
   if (!isAuthenticated) return <LoginPage />;
+
 
   // ── Navigation ──────────────────────────────────────────────────────────
   const selectedModule = modules.find((m) => m.name === selectedmodule_name);
+
 
   const navigate = (p: string, module_name?: string) => {
     if (p === "module" && module_name) {
@@ -168,17 +167,20 @@ const AppInner: React.FC = () => {
     }
   };
 
+
   const navigateToReport = (testId: string) => {
     setSelectedTestId(testId);
     setPage("report");
     log("info", "nav", `Navigate → report: ${testId}`);
   };
 
+
   // ── Page renderer ───────────────────────────────────────────────────────
   const renderPage = () => {
     switch (page) {
       case "dashboard":
         return <Dashboard onNavigate={navigate} />;
+
 
       case "module":
         return selectedModule ? (
@@ -199,6 +201,7 @@ const AppInner: React.FC = () => {
           <Dashboard onNavigate={navigate} />
         );
 
+
       case "execution":
         return selectedModule && selectedTestId ? (
           <TestExecution
@@ -214,19 +217,24 @@ const AppInner: React.FC = () => {
           <Dashboard onNavigate={navigate} />
         );
 
+
       case "report":
         return <TestReport />;
+
 
       case "users":
         return <UsersPanel />;
 
+
       case "audit_log":
         return <AuditLog />;
+
 
       default:
         return <Dashboard onNavigate={navigate} />;
     }
   };
+
 
   // ── Render ──────────────────────────────────────────────────────────────
   return (
@@ -263,17 +271,8 @@ const AppInner: React.FC = () => {
   );
 };
 
+
 // ─── Root ─────────────────────────────────────────────────────────────────────
-//
-// Provider chain (outermost → innermost):
-//   ThemeProvider        — CSS theme vars
-//   SessionLogProvider   — dev log context
-//   ActiveLockProvider   — lock state context
-//   AppShell             — session expiry modal + enhanced signout  ← NEW
-//   AppInner             — auth gate + page routing
-//
-// QueryClientProvider is one level above in main.tsx — wraps everything.
-//
 const App: React.FC = () => (
   <ThemeProvider>
     <SessionLogProvider>
@@ -285,5 +284,6 @@ const App: React.FC = () => (
     </SessionLogProvider>
   </ThemeProvider>
 );
+
 
 export default App;
