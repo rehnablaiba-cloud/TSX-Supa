@@ -165,6 +165,47 @@ async function r2Check(token: string, key: string): Promise<boolean> {
   try { await r2Read(token, key); return true } catch { return false }
 }
 
+// ── Image URL resolution via list-batch (used at migration time only) ─────────
+//
+// Fires a single list-batch call for all non-divider steps in a revision,
+// then mutates each step in-place with the resolved action/expected URLs.
+// At runtime the URLs are read directly from R2 — no Class A LIST calls.
+async function resolveStepImageUrls(token: string, steps: any[]): Promise<void> {
+  const nonDividers = steps.filter((s) => !s.is_divider)
+  if (nonDividers.length === 0) return
+
+  try {
+    const res = await fetch(WORKER_URL, {
+      method: "POST",
+      headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        type: "list-batch",
+        steps: nonDividers.map((s) => ({ id: s.id, serial_no: s.serial_no })),
+      }),
+    })
+    if (!res.ok) return // non-fatal: steps will have empty arrays, can re-migrate later
+
+    const urls: Record<string, { actionUrls: string[]; expectedUrls: string[] }> = await res.json()
+
+    for (const step of steps) {
+      const entry = urls[step.id]
+      if (entry) {
+        step.action_image_urls   = entry.actionUrls
+        step.expected_image_urls = entry.expectedUrls
+      } else {
+        step.action_image_urls   = step.action_image_urls   ?? []
+        step.expected_image_urls = step.expected_image_urls ?? []
+      }
+    }
+  } catch {
+    // non-fatal: fall back to whatever the RPC returned (likely null)
+    for (const step of steps) {
+      step.action_image_urls   = step.action_image_urls   ?? []
+      step.expected_image_urls = step.expected_image_urls ?? []
+    }
+  }
+}
+
 // ── Supabase helpers ──────────────────────────────────────────────────────────
 async function fetchRevisionList(status?: string): Promise<TestRevision[]> {
   let q = supabase
@@ -586,7 +627,7 @@ const TYPE_META: {
   { id: "tests",               label: "Tests",             icon: <FlaskConical size={18} />,desc: "Upload all tests → tests/all.json",                                                flow: "direct",             group: "sync"   },
   { id: "revisions",          label: "Revisions",          icon: <GitBranch size={18} />,   desc: "Upload all test revisions → revisions/all.json",                                  flow: "direct",             group: "sync"   },
   { id: "step_orders",        label: "Step Orders",        icon: <ListOrdered size={18} />, desc: "Upload step_order per revision → step_orders/{id}.json",                          flow: "revision",           group: "manage" },
-  { id: "test_steps",         label: "Test Steps",         icon: <Layers size={18} />,      desc: "Upload test_steps per revision → test_steps/{id}.json",                           flow: "revision",           group: "manage" },
+  { id: "test_steps",         label: "Test Steps",         icon: <Layers size={18} />,      desc: "Upload test_steps per revision (with embedded image URLs) → test_steps/{id}.json", flow: "revision",           group: "manage" },
   { id: "delete_step_orders", label: "Delete Step Orders", icon: <Trash2 size={18} />,      desc: "Delete step_orders/{id}.json files from R2",                                      flow: "delete_revision",    group: "util",  danger: true },
   { id: "delete_test_steps",  label: "Delete Test Steps",  icon: <Trash2 size={18} />,      desc: "Delete test_steps/{id}.json files from R2",                                       flow: "delete_revision",    group: "util",  danger: true },
   { id: "reader",             label: "Read from R2",       icon: <Eye size={18} />,         desc: "Fetch any R2 key and inspect its JSON",                                           flow: "reader",             group: "util"   },
@@ -766,6 +807,10 @@ const R2MigrationModal: React.FC<Props> = ({ onClose, onBack }) => {
   }
 
   // ── Revision upload ────────────────────────────────────────────────────────
+  // For test_steps: fetches steps from DB, resolves all image URLs via a single
+  // list-batch call per revision, then writes the enriched JSON to R2.
+  // This eliminates runtime Class A LIST calls — URLs are read directly from R2
+  // at load time instead of being resolved on every TestExecution open.
   const handleRevisionUpload = async () => {
     const chosenRevs = revisions.filter(r => selected.has(r.id))
     if (!chosenRevs.length) return
@@ -787,7 +832,15 @@ const R2MigrationModal: React.FC<Props> = ({ onClose, onBack }) => {
           patch(rowLabel, { status: "done", count: order.length })
           done.push({ label: rowLabel, count: order.length })
         } else {
+          // 1. Fetch steps from DB via RPC
           const steps = await fetchOrderedStepsRpc(rev.id)
+
+          // 2. Resolve image URLs once via list-batch and embed them into each step.
+          //    After this point, runtime TestExecution reads URLs directly from this
+          //    JSON — zero Class A LIST calls on every page load.
+          await resolveStepImageUrls(token, steps)
+
+          // 3. Write enriched steps to R2
           await r2Write(token, `test_steps/${rev.id}.json`, steps)
           patch(rowLabel, { status: "done", count: steps.length })
           done.push({ label: rowLabel, count: steps.length })
@@ -802,7 +855,6 @@ const R2MigrationModal: React.FC<Props> = ({ onClose, onBack }) => {
   }
 
   // ── Revision delete ────────────────────────────────────────────────────────
-  // Works for both Supabase-loaded revisions AND synthetic ones from ManualUuidDelete
   const handleRevisionDelete = async (overrideRevs?: TestRevision[]) => {
     const chosenRevs = overrideRevs ?? revisions.filter(r => selected.has(r.id))
     if (!chosenRevs.length) return
@@ -1124,10 +1176,9 @@ const R2MigrationModal: React.FC<Props> = ({ onClose, onBack }) => {
           <p className="text-xs text-t-muted">
             {isDeleteFlow ? "Select revisions to delete from R2"
               : migrType === "step_orders" ? "Select revisions to upload their step_order"
-              : "Select revisions to upload their test_steps"}
+              : "Select revisions to upload their test_steps (image URLs will be embedded automatically)"}
           </p>
 
-          {/* Load button OR manual UUID input for delete flows */}
           {revisions.length === 0 && !revLoading && (
             <div className="flex flex-col gap-2">
               <button onClick={loadRevisions}
@@ -1169,7 +1220,6 @@ const R2MigrationModal: React.FC<Props> = ({ onClose, onBack }) => {
 
           {!revLoading && revisions.length > 0 && (
             <>
-              {/* Differential toolbar — only for upload flows */}
               {!isDeleteFlow && (
                 <div className="flex flex-wrap items-center gap-1.5 p-2.5 rounded-xl border border-(--border-color) bg-bg-card">
                   <span className="text-[10px] font-semibold text-t-muted uppercase tracking-wider mr-1">Differential</span>

@@ -2,7 +2,10 @@
 //
 // Owns: lock lifecycle, data hydration, optimistic update queue,
 //       flush timer + rollback, heartbeat, realtime subscription,
-//       keyboard shortcuts, undo-all, finish-test, lazy image loading.
+//       keyboard shortcuts, undo-all, finish-test.
+//
+// Image URLs are now embedded in R2 step data at migration time —
+// no runtime list-batch calls, no lazy seenStepIds tracking needed.
 //
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth }       from "../../context/AuthContext";
@@ -13,7 +16,6 @@ import {
   useTestExecutionContext,
   useTestExecutionStepResults,
   useModuleLocks,
-  useStepImageUrls,
   useAcquireLock,
   useReleaseLock,
   useForceReleaseLock,
@@ -56,7 +58,6 @@ export function useExecutionController({ module_name, currentMtId, isAdmin, onBa
   const [steps,           setSteps]           = useState<ExecutionStep[]>([]);
   const [currentRevision, setCurrentRevision] = useState<any>(null);
   const [isVisible,       setIsVisible]       = useState(true);
-  const [seenStepIds,     setSeenStepIds]     = useState<Set<string>>(new Set());
 
   // ── Loading gates ─────────────────────────────────────────────────────────
   const [dataInitialized,      setDataInitialized]      = useState(false);
@@ -145,7 +146,6 @@ export function useExecutionController({ module_name, currentMtId, isAdmin, onBa
     setLockAcquireAttempted(false);
     setFocusedStepId(null);
     setSteps([]);
-    setSeenStepIds(new Set());
     remarksMap.current = {};
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentMtId]);
@@ -187,13 +187,14 @@ export function useExecutionController({ module_name, currentMtId, isAdmin, onBa
   // Runs on every new stepResultsData reference — covers initial load AND
   // background refetches.
   //
+  // Image URLs (action_image_urls / expected_image_urls) are embedded in the
+  // R2 step JSON at migration time — no runtime list-batch calls needed.
+  //
   // On background refetch, optimistic writes are re-applied from two sources:
   //   1. pendingFlushRef — queued locally, not yet sent to server
   //   2. inFlightRef     — sent to server but not yet confirmed; flushPending
   //                        clears pendingFlushRef BEFORE awaiting, so there is
   //                        a window where only inFlightRef holds the write
-  //
-  // Neither ref is drained here — bulk write path is unaffected.
   useEffect(() => {
     if (!contextData || !stepResultsData) return;
     if (lastAppliedStepResultsRef.current === stepResultsData) return;
@@ -211,6 +212,7 @@ export function useExecutionController({ module_name, currentMtId, isAdmin, onBa
       originalSerialNo:    sr.step!.serial_no,
       action:              sr.step!.action,
       expected_result:     sr.step!.expected_result,
+      // URLs are baked into R2 at migration time — read directly, no runtime LIST needed
       action_image_urls:   sr.step!.action_image_urls   || [],
       expected_image_urls: sr.step!.expected_image_urls || [],
       is_divider:          sr.step!.is_divider,
@@ -219,10 +221,6 @@ export function useExecutionController({ module_name, currentMtId, isAdmin, onBa
       display_name:        sr.display_name ?? "",
     }));
 
-    // Re-apply optimistic state on background refetch.
-    // pendingFlushRef: not yet sent.
-    // inFlightRef: sent but server not yet confirmed — covers the race window
-    // between pendingFlushRef.clear() and the awaited mutateAsync resolving.
     const withOptimistic = isFirstInit
       ? merged
       : merged.map((s) => {
@@ -278,15 +276,11 @@ export function useExecutionController({ module_name, currentMtId, isAdmin, onBa
     if (flushTimerRef.current) { clearTimeout(flushTimerRef.current); flushTimerRef.current = null; }
     const batch = [...pendingFlushRef.current.values()];
 
-    // Move to inFlightRef BEFORE clearing pendingFlushRef so that any
-    // background refetch arriving during the await still finds these writes
-    // and re-applies them via withOptimistic.
     batch.forEach((w) => inFlightRef.current.set(w.test_steps_id, w));
     pendingFlushRef.current.clear();
 
     try {
       await bulkUpdateMutateAsync.current(batch);
-      // Server confirmed — safe to evict from both tracking refs
       batch.forEach((w) => {
         inFlightRef.current.delete(w.test_steps_id);
         rollbackStateRef.current.delete(w.test_steps_id);
@@ -353,25 +347,7 @@ export function useExecutionController({ module_name, currentMtId, isAdmin, onBa
   );
   filteredRef.current = filtered;
 
-  // ── Lazy image loading ────────────────────────────────────────────────────
-  const imageSteps = useMemo(
-    () => steps.filter((s) => !s.is_divider && seenStepIds.has(s.stepId)).map((s) => ({ id: s.stepId, serial_no: s.originalSerialNo })),
-    [steps, seenStepIds]
-  );
-  const { data: stepImageUrls = {} } = useStepImageUrls(imageSteps);
-
-  const markStepsSeen = useCallback((virtualItems: { index: number }[]) => {
-    setSeenStepIds((prev) => {
-      let changed = false;
-      const next  = new Set(prev);
-      for (const vItem of virtualItems) {
-        const step = filteredRef.current[vItem.index];
-        if (step && !step.is_divider && !next.has(step.stepId)) { next.add(step.stepId); changed = true; }
-      }
-      return changed ? next : prev;
-    });
-  }, []);
-
+  // ── Image preview ─────────────────────────────────────────────────────────
   const openImagePreview = useCallback((urls: string[], idx: number, label: string) => {
     if (urls.length) setImagePreview({ urls, idx, label });
   }, []);
@@ -534,7 +510,6 @@ export function useExecutionController({ module_name, currentMtId, isAdmin, onBa
     moduleTests, currentMt, currentTest,
     isGlobalLoading, loadingMessage,
     isLockedByOther, lockRecord,
-    stepImageUrls, seenStepIds, markStepsSeen,
     virtualizerRef,
     pendingScrollStepId,
     clearPendingScroll,
