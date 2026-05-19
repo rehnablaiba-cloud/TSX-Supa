@@ -74,11 +74,14 @@ export function useExecutionController({ module_name, currentMtId, isAdmin, onBa
   const remarksMap       = useRef<Record<string, string>>({});
   stepsRef.current       = steps;
 
+  // Tracks writes that have been moved out of pendingFlushRef and sent to the
+  // server but not yet confirmed. flushPending clears pendingFlushRef BEFORE
+  // awaiting the server, so there is a window where a background refetch can
+  // arrive with stale server data. withOptimistic checks both maps so neither
+  // window (queued or in-flight) causes a spurious focus/scroll reset.
+  const inFlightRef = useRef<Map<string, PendingWrite>>(new Map());
+
   // ── Guards ────────────────────────────────────────────────────────────────
-  // Tracks the last stepResultsData reference we applied — re-runs whenever
-  // TanStack delivers a new object (initial load, background refetch, revalidation).
-  // Replaces the old hasInitializedForRef one-shot guard which blocked background
-  // refetches from updating stale step statuses after returning to the screen.
   const lastAppliedStepResultsRef      = useRef<any>(null);
   const lockAcquireAttemptedForRef     = useRef<string | null>(null);
   const isLockedRef                    = useRef(false);
@@ -88,9 +91,7 @@ export function useExecutionController({ module_name, currentMtId, isAdmin, onBa
   const filteredRef          = useRef<ExecutionStep[]>([]);
   const pendingInitScrollRef = useRef<string | null>(null);
   const initScrollFiredRef   = useRef(false);
-  // virtualizerRef: index.tsx populates this; scrollToStep uses it for live interactions
   const virtualizerRef       = useRef<{ scrollToIndex: (idx: number, opts?: any) => void } | null>(null);
-  // pendingScrollStepId: set by hook, consumed by index.tsx with double-RAF after virtualizer mounts
   const [pendingScrollStepId, setPendingScrollStepId] = useState<string | null>(null);
 
   const scrollToStep = useCallback((stepId: string) => {
@@ -102,7 +103,6 @@ export function useExecutionController({ module_name, currentMtId, isAdmin, onBa
     requestAnimationFrame(() => { tryScroll(); setTimeout(tryScroll, 120); });
   }, []);
 
-  // Stable reference so index.tsx's RAF effect doesn't restart on every render
   const clearPendingScroll = useCallback(() => setPendingScrollStepId(null), []);
 
   // ── Mutations ─────────────────────────────────────────────────────────────
@@ -134,6 +134,7 @@ export function useExecutionController({ module_name, currentMtId, isAdmin, onBa
       const batch = [...pendingFlushRef.current.values()];
       pendingFlushRef.current.clear();
       rollbackStateRef.current.clear();
+      inFlightRef.current.clear();
       bulkUpdateMutateAsync.current(batch);
     }
     lastAppliedStepResultsRef.current     = null;
@@ -184,18 +185,17 @@ export function useExecutionController({ module_name, currentMtId, isAdmin, onBa
 
   // ── Build local steps from query data ─────────────────────────────────────
   // Runs on every new stepResultsData reference — covers initial load AND
-  // background refetches so returning to the screen never shows stale statuses.
+  // background refetches.
   //
-  // On background refetch, pending optimistic writes are re-applied on top of
-  // server data so interval-driven refetches never clobber unsynced local state
-  // and cause spurious focus/scroll resets.
+  // On background refetch, optimistic writes are re-applied from two sources:
+  //   1. pendingFlushRef — queued locally, not yet sent to server
+  //   2. inFlightRef     — sent to server but not yet confirmed; flushPending
+  //                        clears pendingFlushRef BEFORE awaiting, so there is
+  //                        a window where only inFlightRef holds the write
   //
-  // First-load-only side-effects (lock release, scroll target, revision) are
-  // gated behind isFirstInit so they don't re-fire on refetch.
+  // Neither ref is drained here — bulk write path is unaffected.
   useEffect(() => {
     if (!contextData || !stepResultsData) return;
-
-    // Skip if TanStack returned the exact same data object (no change)
     if (lastAppliedStepResultsRef.current === stepResultsData) return;
     const isFirstInit = !dataInitialized;
     lastAppliedStepResultsRef.current = stepResultsData;
@@ -219,22 +219,20 @@ export function useExecutionController({ module_name, currentMtId, isAdmin, onBa
       display_name:        sr.display_name ?? "",
     }));
 
-    // On background refetch, re-apply any optimistic writes that haven't been
-    // flushed yet — prevents server data from stomping pending local state and
-    // causing spurious autofocus/autoscroll resets.
-    // The pendingFlushRef map is only read here, never drained, so the bulk
-    // write path is completely unaffected.
+    // Re-apply optimistic state on background refetch.
+    // pendingFlushRef: not yet sent.
+    // inFlightRef: sent but server not yet confirmed — covers the race window
+    // between pendingFlushRef.clear() and the awaited mutateAsync resolving.
     const withOptimistic = isFirstInit
       ? merged
       : merged.map((s) => {
-          const pending = pendingFlushRef.current.get(s.stepId);
-          if (!pending) return s;
-          return { ...s, status: pending.status as ExecutionStep["status"], remarks: pending.remarks };
+          const write = pendingFlushRef.current.get(s.stepId) ?? inFlightRef.current.get(s.stepId);
+          if (!write) return s;
+          return { ...s, status: write.status as ExecutionStep["status"], remarks: write.remarks };
         });
 
     setSteps(withOptimistic);
 
-    // Everything below only runs on the very first load for this test
     if (!isFirstInit) return;
 
     setModuleTests(contextData.module_tests as unknown as ModuleTestItem[]);
@@ -265,9 +263,6 @@ export function useExecutionController({ module_name, currentMtId, isAdmin, onBa
   }, [contextData, stepResultsData, currentMtId]);
 
   // ── Init scroll (fires once after dataInitialized flips) ─────────────────
-  // We deliberately do NOT call scrollToStep here — the virtualizer's scrollToIndex
-  // isn't available yet (virtualizerRef is null until index.tsx mounts and runs its effect).
-  // Instead we expose pendingScrollStepId which index.tsx watches with a double-RAF guard.
   useEffect(() => {
     if (!dataInitialized || initScrollFiredRef.current) return;
     const target = pendingInitScrollRef.current;
@@ -282,11 +277,22 @@ export function useExecutionController({ module_name, currentMtId, isAdmin, onBa
     if (pendingFlushRef.current.size === 0) return;
     if (flushTimerRef.current) { clearTimeout(flushTimerRef.current); flushTimerRef.current = null; }
     const batch = [...pendingFlushRef.current.values()];
+
+    // Move to inFlightRef BEFORE clearing pendingFlushRef so that any
+    // background refetch arriving during the await still finds these writes
+    // and re-applies them via withOptimistic.
+    batch.forEach((w) => inFlightRef.current.set(w.test_steps_id, w));
     pendingFlushRef.current.clear();
+
     try {
       await bulkUpdateMutateAsync.current(batch);
-      batch.forEach((v) => rollbackStateRef.current.delete(v.test_steps_id));
+      // Server confirmed — safe to evict from both tracking refs
+      batch.forEach((w) => {
+        inFlightRef.current.delete(w.test_steps_id);
+        rollbackStateRef.current.delete(w.test_steps_id);
+      });
     } catch {
+      batch.forEach((w) => inFlightRef.current.delete(w.test_steps_id));
       setSteps((prev) =>
         prev.map((s) => {
           const snap = rollbackStateRef.current.get(s.stepId);
@@ -306,6 +312,7 @@ export function useExecutionController({ module_name, currentMtId, isAdmin, onBa
       if (!batch.length) return;
       pendingFlushRef.current.clear();
       rollbackStateRef.current.clear();
+      inFlightRef.current.clear();
       bulkUpdateMutateAsync.current(batch);
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -442,6 +449,7 @@ export function useExecutionController({ module_name, currentMtId, isAdmin, onBa
     if (flushTimerRef.current) { clearTimeout(flushTimerRef.current); flushTimerRef.current = null; }
     pendingFlushRef.current.clear();
     rollbackStateRef.current.clear();
+    inFlightRef.current.clear();
     const first = currentSteps.find((s) => !s.is_divider);
     if (first) { setFocusedStepId(first.stepId); scrollToStep(first.stepId); }
     resetStepsMutation.mutate(
