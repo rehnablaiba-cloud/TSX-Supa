@@ -1,34 +1,41 @@
 // src/App.tsx
 //
 // CHANGES FROM PREVIOUS VERSION:
-//   - Added AppShell import
-//   - AppShell wraps AppInner inside the existing provider chain
-//   - Removed the modules supabase.from("modules") fetch from AppInner
-//     and replaced it with useQuery — now uses rpc.fetchModuleOptions() so
-//     the module list is cached and shared with Dashboard (zero duplicate fetches)
-//   - Realtime on modules table now calls queryClient.invalidateQueries
-//     instead of re-running a fetch callback
-//   - Everything else (navigation, page rendering, install prompt) unchanged
+//   - All heavy page components converted to React.lazy() + Suspense
+//     → Dashboard, ModuleDashboard, TestExecution, TestReport,
+//       UsersPanel, AuditLog
+//   - Critical/always-visible components remain static imports
+//     → LoginPage, Sidebar, MobileNav, Spinner, SessionLog,
+//       SessionManager, AppShell (these are needed on first render)
+//   - PageSkeleton added as the Suspense fallback (matches app bg,
+//     avoids layout shift)
+//   - Everything else (navigation, query, realtime, install prompt)
+//     is unchanged
 //
-import React, { useState, useEffect, useCallback } from "react";
+import React, { lazy, Suspense, useState, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "./context/AuthContext";
 import { ThemeProvider } from "./context/ThemeContext";
 import { SessionLogProvider, useSessionLog } from "./context/SessionLogContext";
 import { ActiveLockProvider } from "./context/ActiveLockContext";
 import AppShell from "./components/AppShell";
+
+// ── Critical: always needed on first render — static imports ──────────────────
 import SessionLog from "./components/DevTools/SessionLog";
 import SessionManager from "./components/UI/SessionManager";
 import LoginPage from "./components/Auth/LoginPage";
 import Sidebar from "./components/Layout/Sidebar";
 import MobileNav from "./components/Layout/MobileNav";
-import Dashboard from "./components/Dashboard/Dashboard";
-import ModuleDashboard from "./components/ModuleDashboard/ModuleDashboard";
-import TestExecution from "./components/TestExecution";
-import TestReport from "./components/TestReport/TestReport";
-import UsersPanel from "./components/Users/UsersPanel";
-import AuditLog from "./components/AuditLog/AuditLog";
 import Spinner from "./components/UI/Spinner";
+
+// ── Pages: lazy-loaded per route — each becomes its own JS chunk ──────────────
+const Dashboard      = lazy(() => import("./components/Dashboard/Dashboard"));
+const ModuleDashboard = lazy(() => import("./components/ModuleDashboard/ModuleDashboard"));
+const TestExecution  = lazy(() => import("./components/TestExecution"));
+const TestReport     = lazy(() => import("./components/TestReport/TestReport"));
+const UsersPanel     = lazy(() => import("./components/Users/UsersPanel"));
+const AuditLog       = lazy(() => import("./components/AuditLog/AuditLog"));
+
 import { supabase } from "./supabase";
 import { fetchModuleOptions } from "./lib/rpc";
 import { QK, STALE, GC } from "./lib/queryClient";
@@ -44,20 +51,30 @@ type Page =
   | "audit_log";
 
 
+// ─── PageSkeleton ─────────────────────────────────────────────────────────────
+// Shown while a lazy chunk is downloading. Matches app background so there's
+// no flash. Kept lightweight — no dependencies.
+
+const PageSkeleton: React.FC = () => (
+  <div className="flex-1 flex items-center justify-center bg-bg-base min-h-screen">
+    <Spinner size={36} />
+  </div>
+);
+
+
 // ─── AppInner ─────────────────────────────────────────────────────────────────
 
 
 const AppInner: React.FC = () => {
   const { isLoading: authLoading, isAuthenticated, user } = useAuth();
-  const { log }         = useSessionLog();
-  const queryClient     = useQueryClient();
+  const { log }     = useSessionLog();
+  const queryClient = useQueryClient();
 
-
-  const [page, setPage]                         = useState<Page>("dashboard");
+  const [page, setPage]                               = useState<Page>("dashboard");
   const [selectedmodule_name, setSelectedmodule_name] = useState<string | null>(null);
-  const [selectedTestId, setSelectedTestId]     = useState<string | null>(null);
-  const [installPrompt, setInstallPrompt]       = useState<any>(null);
-  const [showInstall, setShowInstall]           = useState(false);
+  const [selectedTestId, setSelectedTestId]           = useState<string | null>(null);
+  const [installPrompt, setInstallPrompt]             = useState<any>(null);
+  const [showInstall, setShowInstall]                 = useState(false);
 
 
   // ── Install prompt ──────────────────────────────────────────────────────
@@ -98,7 +115,7 @@ const AppInner: React.FC = () => {
   }, [isAuthenticated]); // eslint-disable-line react-hooks/exhaustive-deps
 
 
-  // ── Modules — useQuery replaces manual fetch + useState ─────────────────
+  // ── Modules — useQuery ──────────────────────────────────────────────────
   const modulesQuery = useQuery({
     queryKey:  QK.moduleOptions(),
     queryFn:   fetchModuleOptions,
@@ -113,7 +130,6 @@ const AppInner: React.FC = () => {
   // ── Realtime — modules table ────────────────────────────────────────────
   useEffect(() => {
     if (!isAuthenticated) return;
-
 
     const channel = supabase
       .channel("modules_realtime")
@@ -133,7 +149,6 @@ const AppInner: React.FC = () => {
         );
       });
 
-
     return () => { supabase.removeChannel(channel); };
   }, [isAuthenticated, queryClient]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -147,13 +162,11 @@ const AppInner: React.FC = () => {
     );
   }
 
-
   if (!isAuthenticated) return <LoginPage />;
 
 
   // ── Navigation ──────────────────────────────────────────────────────────
   const selectedModule = modules.find((m) => m.name === selectedmodule_name);
-
 
   const navigate = (p: string, module_name?: string) => {
     if (p === "module" && module_name) {
@@ -167,7 +180,6 @@ const AppInner: React.FC = () => {
     }
   };
 
-
   const navigateToReport = (testId: string) => {
     setSelectedTestId(testId);
     setPage("report");
@@ -176,11 +188,14 @@ const AppInner: React.FC = () => {
 
 
   // ── Page renderer ───────────────────────────────────────────────────────
+  // Suspense wraps the switch so the fallback covers the full content area
+  // while the lazy chunk downloads. The skeleton matches bg-bg-base so
+  // there's no colour flash between the shell and the page content.
+
   const renderPage = () => {
     switch (page) {
       case "dashboard":
         return <Dashboard onNavigate={navigate} />;
-
 
       case "module":
         return selectedModule ? (
@@ -201,7 +216,6 @@ const AppInner: React.FC = () => {
           <Dashboard onNavigate={navigate} />
         );
 
-
       case "execution":
         return selectedModule && selectedTestId ? (
           <TestExecution
@@ -217,18 +231,14 @@ const AppInner: React.FC = () => {
           <Dashboard onNavigate={navigate} />
         );
 
-
       case "report":
         return <TestReport />;
-
 
       case "users":
         return <UsersPanel />;
 
-
       case "audit_log":
         return <AuditLog />;
-
 
       default:
         return <Dashboard onNavigate={navigate} />;
@@ -242,7 +252,9 @@ const AppInner: React.FC = () => {
       <div className="flex min-h-screen bg-bg-base">
         <Sidebar activePage={page} onNavigate={navigate} modules={modules} />
         <main className="flex-1 flex flex-col overflow-hidden min-w-0">
-          {renderPage()}
+          <Suspense fallback={<PageSkeleton />}>
+            {renderPage()}
+          </Suspense>
         </main>
         <MobileNav
           activePage={page}
