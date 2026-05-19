@@ -10,31 +10,38 @@ export default defineConfig({
   ],
   resolve: { alias: { "@": path.resolve(__dirname, "./src") } },
   build: {
+    chunkSizeWarningLimit: 600,
     rollupOptions: {
       output: {
         manualChunks(id) {
-          if (id.includes('node_modules')) {
-            const match = id.match(/node_modules\/(?:@[^\/]+\/)?([^\/]+)/);
-            const pkg = match ? match[1] : 'vendor';
+          if (!id.includes('node_modules')) return;
 
-            if (['react', 'react-dom', 'react-router', 'react-router-dom', 'scheduler'].includes(pkg)) {
-              return 'vendor-react';
-            }
-            if (['html2canvas', 'jspdf', 'dompurify'].includes(pkg)) {
-              return 'vendor-pdf-canvas';
-            }
-            if (['recharts', 'd3', 'd3-shape', 'd3-scale'].includes(pkg)) {
-              return 'vendor-charts';
-            }
-            if (['lodash', 'lodash-es', 'moment', 'dayjs', 'date-fns'].includes(pkg)) {
-              return 'vendor-utils';
-            }
-            if (['xlsx', 'sheetjs', 'exceljs'].includes(pkg)) {
-              return 'vendor-excel';
-            }
+          const match = id.match(/node_modules\/(?:@[^\/]+\/)?([^\/]+)/);
+          const pkg = match ? match[1] : 'vendor';
 
-            return `vendor-${pkg}`;
+          if (['react', 'react-dom', 'react-router', 'react-router-dom', 'scheduler'].includes(pkg)) {
+            return 'vendor-react';
           }
+          if (['recharts', 'd3', 'd3-shape', 'd3-scale', 'victory-vendor'].includes(pkg)) {
+            return 'vendor-charts';
+          }
+          if (pkg === 'html2canvas') {
+            return 'vendor-html2canvas';
+          }
+          if (['jspdf', 'jspdf-autotable', 'dompurify'].includes(pkg)) {
+            return 'vendor-jspdf';
+          }
+          if (pkg === 'docx') {
+            return 'vendor-docx';
+          }
+          if (['lodash', 'lodash-es', 'moment', 'dayjs', 'date-fns'].includes(pkg)) {
+            return 'vendor-utils';
+          }
+          if (['xlsx', 'sheetjs', 'exceljs'].includes(pkg)) {
+            return 'vendor-excel';
+          }
+
+          return `vendor-${pkg}`;
         },
       },
     },
