@@ -75,10 +75,14 @@ export function useExecutionController({ module_name, currentMtId, isAdmin, onBa
   stepsRef.current       = steps;
 
   // ── Guards ────────────────────────────────────────────────────────────────
-  const hasInitializedForRef       = useRef<string | null>(null);
-  const lockAcquireAttemptedForRef = useRef<string | null>(null);
-  const isLockedRef                = useRef(false);
-  const isReadOnlyRef              = useRef(false);
+  // Tracks the last stepResultsData reference we applied — re-runs whenever
+  // TanStack delivers a new object (initial load, background refetch, revalidation).
+  // Replaces the old hasInitializedForRef one-shot guard which blocked background
+  // refetches from updating stale step statuses after returning to the screen.
+  const lastAppliedStepResultsRef      = useRef<any>(null);
+  const lockAcquireAttemptedForRef     = useRef<string | null>(null);
+  const isLockedRef                    = useRef(false);
+  const isReadOnlyRef                  = useRef(false);
 
   // ── Scroll refs ───────────────────────────────────────────────────────────
   const filteredRef          = useRef<ExecutionStep[]>([]);
@@ -89,15 +93,17 @@ export function useExecutionController({ module_name, currentMtId, isAdmin, onBa
   // pendingScrollStepId: set by hook, consumed by index.tsx with double-RAF after virtualizer mounts
   const [pendingScrollStepId, setPendingScrollStepId] = useState<string | null>(null);
 
- // Line ~65 — scrollToStep
-const scrollToStep = useCallback((stepId: string) => {
-  const tryScroll = () => {
-    const idx = filteredRef.current.findIndex((s) => s.stepId === stepId);
-    if (idx === -1) return;
-    virtualizerRef.current?.scrollToIndex(idx, { align: "center" }); // 
-  };
-  requestAnimationFrame(() => { tryScroll(); setTimeout(tryScroll, 120); });
-}, []);
+  const scrollToStep = useCallback((stepId: string) => {
+    const tryScroll = () => {
+      const idx = filteredRef.current.findIndex((s) => s.stepId === stepId);
+      if (idx === -1) return;
+      virtualizerRef.current?.scrollToIndex(idx, { align: "center" });
+    };
+    requestAnimationFrame(() => { tryScroll(); setTimeout(tryScroll, 120); });
+  }, []);
+
+  // Stable reference so index.tsx's RAF effect doesn't restart on every render
+  const clearPendingScroll = useCallback(() => setPendingScrollStepId(null), []);
 
   // ── Mutations ─────────────────────────────────────────────────────────────
   const acquireLockMutation  = useAcquireLock();
@@ -130,10 +136,10 @@ const scrollToStep = useCallback((stepId: string) => {
       rollbackStateRef.current.clear();
       bulkUpdateMutateAsync.current(batch);
     }
-    hasInitializedForRef.current       = null;
-    lockAcquireAttemptedForRef.current = null;
-    pendingInitScrollRef.current       = null;
-    initScrollFiredRef.current         = false;
+    lastAppliedStepResultsRef.current     = null;
+    lockAcquireAttemptedForRef.current    = null;
+    pendingInitScrollRef.current          = null;
+    initScrollFiredRef.current            = false;
     setDataInitialized(false);
     setLockAcquireAttempted(false);
     setFocusedStepId(null);
@@ -177,10 +183,17 @@ const scrollToStep = useCallback((stepId: string) => {
   const stepResultsData = execStepResultsQuery.data;
 
   // ── Build local steps from query data ─────────────────────────────────────
+  // Runs on every new stepResultsData reference — covers initial load AND
+  // background refetches so returning to the screen never shows stale statuses.
+  // First-load-only side-effects (lock release, scroll target, revision) are
+  // gated behind isFirstInit so they don't re-fire on refetch.
   useEffect(() => {
     if (!contextData || !stepResultsData) return;
-    if (hasInitializedForRef.current === currentMtId) return;
-    hasInitializedForRef.current = currentMtId;
+
+    // Skip if TanStack returned the exact same data object (no change)
+    if (lastAppliedStepResultsRef.current === stepResultsData) return;
+    const isFirstInit = !dataInitialized;
+    lastAppliedStepResultsRef.current = stepResultsData;
 
     const ordered        = stepResultsData.filter((sr: any) => sr.step !== null);
     const displaySerials = computeDisplaySerials(ordered.map((sr: any) => ({ is_divider: sr.step!.is_divider })));
@@ -201,12 +214,17 @@ const scrollToStep = useCallback((stepId: string) => {
       display_name:        sr.display_name ?? "",
     }));
 
+    // Always update steps — keeps statuses fresh on background refetch
+    setSteps(merged);
+
+    // Everything below only runs on the very first load for this test
+    if (!isFirstInit) return;
+
     setModuleTests(contextData.module_tests as unknown as ModuleTestItem[]);
     setCurrentRevision(contextData.current_revision);
 
     const isVisibleNow = contextData.is_visible ?? true;
     setIsVisible(isVisibleNow);
-    setSteps(merged);
     setDataInitialized(true);
 
     if (!isVisibleNow) {
@@ -216,10 +234,9 @@ const scrollToStep = useCallback((stepId: string) => {
       return;
     }
 
-    const isRevReadOnly = !isVisibleNow;
-    isReadOnlyRef.current = isRevReadOnly;
+    isReadOnlyRef.current = !isVisibleNow;
 
-    if (!isRevReadOnly) {
+    if (isVisibleNow) {
       const firstPending = merged.find((s) => !s.is_divider && s.status === "pending");
       const target       = firstPending ?? merged.find((s) => !s.is_divider);
       if (target) {
@@ -495,7 +512,7 @@ const scrollToStep = useCallback((stepId: string) => {
     stepImageUrls, seenStepIds, markStepsSeen,
     virtualizerRef,
     pendingScrollStepId,
-    clearPendingScroll: () => setPendingScrollStepId(null),
+    clearPendingScroll,
     handleStepUpdate, handleRemarksChange, handleFocus,
     openImagePreview, handleUndoAll, handleForceRelease, handleFinish,
     flushPending,

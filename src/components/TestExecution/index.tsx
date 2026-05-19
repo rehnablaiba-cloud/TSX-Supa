@@ -88,6 +88,11 @@ const TestExecution: React.FC<Props> = ({ module_name, initialmodule_test_id, is
   }, []);
 
   // ── Init scroll ──────────────────────────────────────────────────────────
+  // clearPendingScroll is a stable useCallback from the controller — it won't
+  // thrash this effect. We only clear the intent AFTER a successful scroll
+  // (idx !== -1). If filtered is still empty when the effect fires, we leave
+  // pendingScrollStepId set so the effect retries automatically when filtered
+  // updates (it's in the dependency array).
   useEffect(() => {
     if (!pendingScrollStepId) return;
     let r1: number, r2: number, t: ReturnType<typeof setTimeout>;
@@ -100,8 +105,10 @@ const TestExecution: React.FC<Props> = ({ module_name, initialmodule_test_id, is
             const idx2 = filtered.findIndex((s) => s.stepId === pendingScrollStepId);
             if (idx2 !== -1) rowVirtualizer.scrollToIndex(idx2, { align: "center" });
           }, 120);
+          clearPendingScroll(); // only clear when scroll actually fires
         }
-        clearPendingScroll();
+        // if idx === -1, pendingScrollStepId stays set → effect re-fires
+        // automatically when filtered updates (it's in the dep array)
       });
     });
     return () => { cancelAnimationFrame(r1); cancelAnimationFrame(r2); clearTimeout(t); };
