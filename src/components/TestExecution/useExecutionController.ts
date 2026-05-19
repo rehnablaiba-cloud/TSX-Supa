@@ -185,6 +185,11 @@ export function useExecutionController({ module_name, currentMtId, isAdmin, onBa
   // ── Build local steps from query data ─────────────────────────────────────
   // Runs on every new stepResultsData reference — covers initial load AND
   // background refetches so returning to the screen never shows stale statuses.
+  //
+  // On background refetch, pending optimistic writes are re-applied on top of
+  // server data so interval-driven refetches never clobber unsynced local state
+  // and cause spurious focus/scroll resets.
+  //
   // First-load-only side-effects (lock release, scroll target, revision) are
   // gated behind isFirstInit so they don't re-fire on refetch.
   useEffect(() => {
@@ -214,8 +219,20 @@ export function useExecutionController({ module_name, currentMtId, isAdmin, onBa
       display_name:        sr.display_name ?? "",
     }));
 
-    // Always update steps — keeps statuses fresh on background refetch
-    setSteps(merged);
+    // On background refetch, re-apply any optimistic writes that haven't been
+    // flushed yet — prevents server data from stomping pending local state and
+    // causing spurious autofocus/autoscroll resets.
+    // The pendingFlushRef map is only read here, never drained, so the bulk
+    // write path is completely unaffected.
+    const withOptimistic = isFirstInit
+      ? merged
+      : merged.map((s) => {
+          const pending = pendingFlushRef.current.get(s.stepId);
+          if (!pending) return s;
+          return { ...s, status: pending.status as ExecutionStep["status"], remarks: pending.remarks };
+        });
+
+    setSteps(withOptimistic);
 
     // Everything below only runs on the very first load for this test
     if (!isFirstInit) return;
