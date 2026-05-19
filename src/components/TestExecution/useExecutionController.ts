@@ -89,14 +89,15 @@ export function useExecutionController({ module_name, currentMtId, isAdmin, onBa
   // pendingScrollStepId: set by hook, consumed by index.tsx with double-RAF after virtualizer mounts
   const [pendingScrollStepId, setPendingScrollStepId] = useState<string | null>(null);
 
-  const scrollToStep = useCallback((stepId: string) => {
-    const tryScroll = () => {
-      const idx = filteredRef.current.findIndex((s) => s.stepId === stepId);
-      if (idx === -1) return;
-      virtualizerRef.current?.scrollToIndex(idx, { align: "start" });
-    };
-    requestAnimationFrame(() => { tryScroll(); setTimeout(tryScroll, 120); });
-  }, []);
+ // Line ~65 — scrollToStep
+const scrollToStep = useCallback((stepId: string) => {
+  const tryScroll = () => {
+    const idx = filteredRef.current.findIndex((s) => s.stepId === stepId);
+    if (idx === -1) return;
+    virtualizerRef.current?.scrollToIndex(idx, { align: "center" }); // 
+  };
+  requestAnimationFrame(() => { tryScroll(); setTimeout(tryScroll, 120); });
+}, []);
 
   // ── Mutations ─────────────────────────────────────────────────────────────
   const acquireLockMutation  = useAcquireLock();

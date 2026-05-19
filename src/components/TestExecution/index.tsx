@@ -95,10 +95,10 @@ const TestExecution: React.FC<Props> = ({ module_name, initialmodule_test_id, is
       r2 = requestAnimationFrame(() => {
         const idx = filtered.findIndex((s) => s.stepId === pendingScrollStepId);
         if (idx !== -1) {
-          rowVirtualizer.scrollToIndex(idx, { align: "start" });
+          rowVirtualizer.scrollToIndex(idx, { align: "center" });
           t = setTimeout(() => {
             const idx2 = filtered.findIndex((s) => s.stepId === pendingScrollStepId);
-            if (idx2 !== -1) rowVirtualizer.scrollToIndex(idx2, { align: "start" });
+            if (idx2 !== -1) rowVirtualizer.scrollToIndex(idx2, { align: "center" });
           }, 120);
         }
         clearPendingScroll();
