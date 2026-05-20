@@ -63,6 +63,13 @@ const ADMIN_TOOLS = [
 
 type ModalKey = typeof ADMIN_TOOLS[number]["key"] | null;
 
+// ── Build info injected by Vite at build time (see vite.config.ts) ──────────
+// Falls back to safe defaults so local dev never throws a ReferenceError.
+const BUILD_SHA    = (typeof __COMMIT_SHA__  !== "undefined" ? __COMMIT_SHA__  : "local").slice(0, 7);
+const BUILD_BRANCH = typeof __CF_BRANCH__    !== "undefined" ? __CF_BRANCH__   : "dev";
+const BUILD_TIME   = typeof __BUILD_TIME__   !== "undefined" ? __BUILD_TIME__  : "";
+const BUILD_VER    = typeof __APP_VERSION__  !== "undefined" ? __APP_VERSION__ : "";
+
 const Sidebar: React.FC<Props> = ({ activePage, onNavigate, modules }) => {
   const [collapsed,    setCollapsed]    = useState(false);
   const [search,       setSearch]       = useState("");
@@ -96,6 +103,13 @@ const Sidebar: React.FC<Props> = ({ activePage, onNavigate, modules }) => {
 
   const close = () => setOpenModal(null);
 
+  // Tooltip shown on the build badge — branch + version + human-readable build time
+  const buildTooltip = [
+    BUILD_BRANCH && `branch: ${BUILD_BRANCH}`,
+    BUILD_VER    && `v${BUILD_VER}`,
+    BUILD_TIME   && `built: ${new Date(BUILD_TIME).toLocaleString()}`,
+  ].filter(Boolean).join("  ·  ");
+
   return (
     <>
       <aside
@@ -110,9 +124,41 @@ const Sidebar: React.FC<Props> = ({ activePage, onNavigate, modules }) => {
         <div className={`flex items-center px-4 py-4 border-b border-(--border-color)
           ${collapsed ? "justify-center" : "justify-between"}`}>
           {!collapsed && (
-            <div className="flex items-center gap-2">
-              <TrainFront size={20} className="text-c-brand shrink-0" />
-              <span className="font-bold text-t-primary">TestPro</span>
+            <div className="flex flex-col gap-0.5">
+              {/* Logo row */}
+              <div className="flex items-center gap-2">
+                <TrainFront size={20} className="text-c-brand shrink-0" />
+                <span className="font-bold text-t-primary">TestPro</span>
+              </div>
+
+              {/* Build badge — admin only, sits just below the logo text */}
+              {isAdmin && BUILD_SHA !== "local" && (
+                <div
+                  title={buildTooltip}
+                  className="ml-7 flex items-center gap-1.5 cursor-default select-none"
+                >
+                  {/* blinking green dot */}
+                  <span className="relative flex h-1.5 w-1.5 shrink-0">
+                    <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-pass opacity-60" />
+                    <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-pass" />
+                  </span>
+                  <span className="font-mono text-[10px] leading-none text-pass opacity-80 tracking-widest">
+                    {BUILD_SHA}
+                  </span>
+                </div>
+              )}
+
+              {/* Local dev label — admin only */}
+              {isAdmin && BUILD_SHA === "local" && (
+                <div className="ml-7 flex items-center gap-1.5 cursor-default select-none">
+                  <span className="relative flex h-1.5 w-1.5 shrink-0">
+                    <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-pend" />
+                  </span>
+                  <span className="font-mono text-[10px] leading-none text-pend opacity-70 tracking-widest">
+                    local
+                  </span>
+                </div>
+              )}
             </div>
           )}
           <button

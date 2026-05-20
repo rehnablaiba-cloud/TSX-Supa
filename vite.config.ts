@@ -74,6 +74,17 @@ export default defineConfig({
     }),
   ],
 
+  // ─── Build-time constants ────────────────────────────────────────────────
+  // Cloudflare Pages sets CF_PAGES_COMMIT_SHA and CF_PAGES_BRANCH automatically
+  // on every deploy — no dashboard config needed.
+  // In local dev all four fall back to safe defaults so no ReferenceError fires.
+  define: {
+    __COMMIT_SHA__:  JSON.stringify(process.env.CF_PAGES_COMMIT_SHA  ?? "local"),
+    __CF_BRANCH__:   JSON.stringify(process.env.CF_PAGES_BRANCH      ?? "dev"),
+    __BUILD_TIME__:  JSON.stringify(new Date().toISOString()),
+    __APP_VERSION__: JSON.stringify(process.env.npm_package_version  ?? "0.0.0"),
+  },
+
   resolve: {
     alias: { "@": path.resolve(__dirname, "./src") },
   },
