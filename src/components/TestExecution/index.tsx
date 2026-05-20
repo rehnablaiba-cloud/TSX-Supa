@@ -236,8 +236,10 @@ const TestExecution: React.FC<Props> = ({ module_name, initialmodule_test_id, is
         </div>
 
         {/* Scroll container — flex-1 only works correctly when it is the sole
-            non-shrink-0 flex child. Keep modals out of this column.          */}
-        <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto">
+            non-shrink-0 flex child. Keep modals out of this column.
+            pb-20 on mobile clears the fixed MobileNav so the last item
+            (including the Undo All strip) is never hidden behind it.        */}
+        <div ref={scrollRef} className={`flex-1 min-h-0 overflow-y-auto${!isDesktop ? " pb-20" : ""}`}>
           {filtered.length === 0 ? (
             <div className="text-center text-t-muted py-20 text-sm">No steps match your filter.</div>
           ) : (
