@@ -69,8 +69,11 @@ const _cache = new Map<string, CacheEntry>();
 
 async function cachedFetch<T>(key: string, ttl = CACHE_TTL_MS): Promise<T> {
   const hit = _cache.get(key);
-  if (hit && Date.now() - hit.ts < hit.ttl) return hit.data as T;
-
+  if (hit && Date.now() - hit.ts < hit.ttl) {
+    console.debug('[r2 L1 HIT]', key);
+    return hit.data as T;
+  }
+  console.debug('[r2 L1 MISS]', key);
   const data = await r2Fetch<T>(key);
   _cache.set(key, { data, ts: Date.now(), ttl });
   return data;
