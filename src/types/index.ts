@@ -6,7 +6,7 @@ export interface AppUser {
   display_name: string;
   email: string;
   defaultRole: Role;
-  disabled: boolean;
+
 }
 
 export interface Module {
