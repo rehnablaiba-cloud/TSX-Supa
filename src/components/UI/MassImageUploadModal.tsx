@@ -1,5 +1,5 @@
 // src/components/Modals/StepImageUploadModal.tsx
-const WORKER_URL = "https://shrill-thunder-6fdf.rehnab-rk.workers.dev"
+const WORKER_URL  = "https://shrill-thunder-6fdf.rehnab-rk.workers.dev"
 const IMAGE_PREFIX = "step-images"
 
 import React, { useState, useRef } from "react"
@@ -50,7 +50,6 @@ async function getToken(): Promise<string> {
 }
 
 async function r2WriteImage(token: string, key: string, file: File): Promise<void> {
-  // Convert to base64 for JSON transport — worker must handle write_binary type
   const buffer = await file.arrayBuffer()
   const bytes  = new Uint8Array(buffer)
   let binary   = ""
@@ -71,6 +70,25 @@ async function r2WriteImage(token: string, key: string, file: File): Promise<voi
     const err = await res.json().catch(() => ({}))
     throw new Error((err as any).error || `Worker ${res.status}`)
   }
+}
+
+async function r2Read(token: string, key: string): Promise<any> {
+  const res = await fetch(WORKER_URL, {
+    method:  "POST",
+    headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ type: "read", key }),
+  })
+  if (!res.ok) throw new Error(`R2 read failed: ${res.status}`)
+  return res.json()
+}
+
+async function r2Write(token: string, key: string, data: unknown): Promise<void> {
+  const res = await fetch(WORKER_URL, {
+    method:  "POST",
+    headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ type: "write", key, data }),
+  })
+  if (!res.ok) throw new Error(`R2 write failed: ${res.status}`)
 }
 
 async function fetchRevisionList(): Promise<Revision[]> {
@@ -98,13 +116,11 @@ function fileExt(file: File): string {
 
 function UploadZone({
   label,
-  accent,
   entries,
   disabled,
   onFiles,
 }: {
   label:    string
-  accent:   string  // tailwind color token e.g. "c-brand" or "green-400"
   entries:  UploadEntry[]
   disabled: boolean
   onFiles:  (files: FileList) => void
@@ -126,14 +142,13 @@ function UploadZone({
         )}
       </div>
 
-      {/* Drop zone */}
       <button
         type="button"
         disabled={disabled}
         onClick={() => inputRef.current?.click()}
-        className={`flex flex-col items-center justify-center gap-2 px-4 py-5 rounded-xl border-2 border-dashed transition-all
+        className="flex flex-col items-center justify-center gap-2 px-4 py-5 rounded-xl border-2 border-dashed transition-all
           disabled:opacity-40 disabled:cursor-not-allowed
-          hover:bg-c-brand/5 border-(--border-color) hover:border-c-brand/40`}
+          hover:bg-c-brand/5 border-(--border-color) hover:border-c-brand/40"
       >
         <ImagePlus size={20} className="text-t-muted" />
         <span className="text-xs text-t-muted">
@@ -151,7 +166,6 @@ function UploadZone({
         onChange={e => e.target.files?.length && onFiles(e.target.files)}
       />
 
-      {/* Upload list */}
       {entries.length > 0 && (
         <div className="flex flex-col gap-1 max-h-36 overflow-y-auto">
           {entries.map(e => (
@@ -194,11 +208,14 @@ const StepImageUploadModal: React.FC<Props> = ({ onClose, onBack }) => {
   const [dropOpen,     setDropOpen]     = useState(false)
 
   // Per-step image counters (odd = action, even = expected)
-  const actionCounterRef   = useRef<number>(1)  // next odd: 1, 3, 5…
-  const expectedCounterRef = useRef<number>(2)  // next even: 2, 4, 6…
+  const actionCounterRef   = useRef<number>(1)
+  const expectedCounterRef = useRef<number>(2)
 
   const [actionEntries,   setActionEntries]   = useState<UploadEntry[]>([])
   const [expectedEntries, setExpectedEntries] = useState<UploadEntry[]>([])
+
+  // Patch status shown below upload zones
+  const [patchStatus, setPatchStatus] = useState<"idle" | "patching" | "done" | "error">("idle")
 
   const subtitle: Record<Stage, string> = {
     selectrevision: "Select revision",
@@ -244,17 +261,18 @@ const StepImageUploadModal: React.FC<Props> = ({ onClose, onBack }) => {
     setDropOpen(false)
     setActionEntries([])
     setExpectedEntries([])
+    setPatchStatus("idle")
     actionCounterRef.current   = 1
     expectedCounterRef.current = 2
     setStage("upload")
   }
 
-  // ── Upload handler ──────────────────────────────────────────────────────────
+  // ── Upload + patch ──────────────────────────────────────────────────────────
   const handleUpload = async (files: FileList, type: "action" | "expected") => {
-    if (!selStep) return
+    if (!selStep || !selRevision) return
 
-    const arr      = Array.from(files)
-    const counter  = type === "action" ? actionCounterRef : expectedCounterRef
+    const arr        = Array.from(files)
+    const counter    = type === "action" ? actionCounterRef : expectedCounterRef
     const setEntries = type === "action" ? setActionEntries : setExpectedEntries
 
     // Build initial entries
@@ -264,8 +282,8 @@ const StepImageUploadModal: React.FC<Props> = ({ onClose, onBack }) => {
       const path = `${IMAGE_PREFIX}/${selStep.id}_${selStep.serial_no}_${n}.${ext}`
       return { fileName: file.name, path, status: "pending" }
     })
-
     setEntries(prev => [...prev, ...initial])
+    setPatchStatus("idle")
 
     let token: string
     try { token = await getToken() } catch (e: any) {
@@ -275,16 +293,18 @@ const StepImageUploadModal: React.FC<Props> = ({ onClose, onBack }) => {
       return
     }
 
+    // ── Upload loop ───────────────────────────────────────────────────────────
+    const succeededKeys: string[] = []
+
     for (let i = 0; i < arr.length; i++) {
       const file  = arr[i]
       const entry = initial[i]
-
       setEntries(prev => prev.map(e =>
         e.path === entry.path ? { ...e, status: "uploading" } : e
       ))
-
       try {
         await r2WriteImage(token, entry.path, file)
+        succeededKeys.push(entry.path)
         setEntries(prev => prev.map(e =>
           e.path === entry.path ? { ...e, status: "done", message: "Saved to R2" } : e
         ))
@@ -295,14 +315,40 @@ const StepImageUploadModal: React.FC<Props> = ({ onClose, onBack }) => {
       }
     }
 
-    // Advance counter past used numbers
     counter.current += arr.length * 2
+
+    // ── Patch test_steps/{revId}.json in R2 ───────────────────────────────────
+    // Embeds the uploaded URLs directly into the step JSON so TestExecution
+    // can read them without any runtime LIST calls. No re-migration needed.
+    if (succeededKeys.length === 0) return
+
+    setPatchStatus("patching")
+    try {
+      const stepsJson = await r2Read(token, `test_steps/${selRevision.id}.json`)
+      if (!Array.isArray(stepsJson)) throw new Error("Unexpected R2 shape")
+
+      const field   = type === "action" ? "action_image_urls" : "expected_image_urls"
+      const newUrls = succeededKeys.map(k => `${WORKER_URL}?key=${encodeURIComponent(k)}`)
+
+      const patched = stepsJson.map((s: any) => {
+        if (s.id !== selStep.id) return s
+        const existing: string[] = Array.isArray(s[field]) ? s[field] : []
+        return { ...s, [field]: [...existing, ...newUrls] }
+      })
+
+      await r2Write(token, `test_steps/${selRevision.id}.json`, patched)
+      setPatchStatus("done")
+    } catch {
+      // Non-fatal — image is in R2, just not embedded in the step JSON yet.
+      // User can re-migrate Test Steps from R2MigrationModal as fallback.
+      setPatchStatus("error")
+    }
   }
 
   const handleBack = () => {
     if (stage === "selectrevision") { onBack(); return }
     if (stage === "selectstep")     { setStage("selectrevision"); setSteps([]); setSelRevision(null) }
-    if (stage === "upload")         { setStage("selectstep"); setSelStep(null); setActionEntries([]); setExpectedEntries([]) }
+    if (stage === "upload")         { setStage("selectstep"); setSelStep(null); setActionEntries([]); setExpectedEntries([]); setPatchStatus("idle") }
   }
 
   const isUploading =
@@ -371,7 +417,6 @@ const StepImageUploadModal: React.FC<Props> = ({ onClose, onBack }) => {
       {/* ── Select Step ── */}
       {stage === "selectstep" && (
         <div className="flex flex-col gap-3">
-          {/* Revision badge */}
           {selRevision && (
             <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-c-brand/5 border border-c-brand/15">
               <GitBranch size={12} className="text-c-brand shrink-0" />
@@ -395,11 +440,8 @@ const StepImageUploadModal: React.FC<Props> = ({ onClose, onBack }) => {
 
           {!stepsLoading && steps.length > 0 && (
             <>
-              <p className="text-xs text-t-muted">
-                Select a step to upload images for.
-              </p>
+              <p className="text-xs text-t-muted">Select a step to upload images for.</p>
 
-              {/* Dropdown */}
               <div className="relative">
                 <button onClick={() => setDropOpen(o => !o)}
                   className="w-full flex items-center gap-2 px-3 py-2.5 rounded-xl border border-(--border-color) bg-bg-card hover:bg-bg-base text-left transition-all">
@@ -449,7 +491,7 @@ const StepImageUploadModal: React.FC<Props> = ({ onClose, onBack }) => {
             <div className="flex items-center gap-2">
               <span className="font-mono text-[10px] text-t-muted">#{selStep.serial_no}</span>
               <GitBranch size={10} className="text-t-muted" />
-              <span className="text-[10px] font-mono text-t-muted truncate">{selStep.id}</span>
+              <span className="text-[10px] font-mono text-t-muted truncate">{selRevision?.revision}</span>
             </div>
             <p className="text-xs text-t-primary leading-snug line-clamp-2">{selStep.action}</p>
             {selStep.expected_result && (
@@ -471,23 +513,38 @@ const StepImageUploadModal: React.FC<Props> = ({ onClose, onBack }) => {
           {/* Action upload */}
           <UploadZone
             label="Action Images"
-            accent="c-brand"
             entries={actionEntries}
             disabled={isUploading}
             onFiles={files => handleUpload(files, "action")}
           />
 
-          {/* Divider */}
           <div className="border-t border-(--border-color)" />
 
           {/* Expected upload */}
           <UploadZone
             label="Expected Result Images"
-            accent="green-400"
             entries={expectedEntries}
             disabled={isUploading}
             onFiles={files => handleUpload(files, "expected")}
           />
+
+          {/* Patch status */}
+          {patchStatus !== "idle" && (
+            <div className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-xs
+              ${patchStatus === "patching" ? "border-c-brand/20 bg-c-brand/5 text-c-brand" :
+                patchStatus === "done"     ? "border-green-500/20 bg-green-500/5 text-green-400" :
+                "border-yellow-500/20 bg-yellow-500/5 text-yellow-400"}`}
+            >
+              {patchStatus === "patching" && (
+                <div className="w-3 h-3 border border-current border-t-transparent rounded-full animate-spin shrink-0" />
+              )}
+              {patchStatus === "done"  && <CheckCircle size={13} className="shrink-0" />}
+              {patchStatus === "error" && <AlertCircle size={13} className="shrink-0" />}
+              {patchStatus === "patching" && "Embedding URL in step JSON…"}
+              {patchStatus === "done"     && "Step JSON updated — visible in TestExecution immediately"}
+              {patchStatus === "error"    && "Could not patch step JSON. Use R2 Migration → Test Steps as fallback."}
+            </div>
+          )}
 
           {/* Change step */}
           <button onClick={() => setStage("selectstep")}
@@ -501,4 +558,4 @@ const StepImageUploadModal: React.FC<Props> = ({ onClose, onBack }) => {
   )
 }
 
-export default StepImageUploadModal
+export default StepImageUploadModal;
