@@ -57,6 +57,12 @@ type ActiveModal =
   | "mass-image"
   | null;
 
+// ─── Build info injected by Vite at build time (see vite.config.ts) ──────────
+const BUILD_SHA    = (typeof __COMMIT_SHA__  !== "undefined" ? __COMMIT_SHA__  : "local").slice(0, 7);
+const BUILD_BRANCH = typeof __CF_BRANCH__    !== "undefined" ? __CF_BRANCH__   : "dev";
+const BUILD_TIME   = typeof __BUILD_TIME__   !== "undefined" ? __BUILD_TIME__  : "";
+const BUILD_VER    = typeof __APP_VERSION__  !== "undefined" ? __APP_VERSION__ : "";
+
 const MobileNav: React.FC<Props> = ({ activePage, onNavigate }) => {
   const { user, signOut } = useAuth();
   const { theme, setTheme } = useTheme();
@@ -207,6 +213,13 @@ const MobileNav: React.FC<Props> = ({ activePage, onNavigate }) => {
   const trayIconBg = { background: "color-mix(in srgb, var(--bg-card) 50%, transparent)" };
   const trayLabel = "text-[9px] font-medium text-t-muted leading-tight text-center";
 
+  // Build tooltip text
+  const buildTooltip = [
+    BUILD_BRANCH && `branch: ${BUILD_BRANCH}`,
+    BUILD_VER    && `v${BUILD_VER}`,
+    BUILD_TIME   && `built: ${new Date(BUILD_TIME).toLocaleString()}`,
+  ].filter(Boolean).join("  ·  ");
+
   return (
     <>
       {/* More tray */}
@@ -276,13 +289,13 @@ const MobileNav: React.FC<Props> = ({ activePage, onNavigate }) => {
                 <span className={trayLabel}>Steps</span>
               </button>
 
-              {/* Mass Image Upload — same Images icon as Sidebar */}
+              {/* Mass Image Upload */}
               <button onClick={() => { setModal("mass-image");  setMoreOpen(false); }} className={trayBtn} style={{ width: 72 }}>
                 <div className={trayIcon} style={trayIconBg}><span className="text-t-secondary"><Images size={16} /></span></div>
                 <span className={trayLabel}>Images</span>
               </button>
 
-              {/* R2 Migration — same CloudUpload icon as Sidebar */}
+              {/* R2 Migration */}
               <button onClick={() => { setModal("r2");          setMoreOpen(false); }} className={trayBtn} style={{ width: 72 }}>
                 <div className={trayIcon} style={trayIconBg}><span className="text-t-secondary"><CloudUpload size={16} /></span></div>
                 <span className={trayLabel}>R2</span>
@@ -308,6 +321,44 @@ const MobileNav: React.FC<Props> = ({ activePage, onNavigate }) => {
             <span className="text-[9px] font-medium text-fail/70 leading-tight text-center">Exit</span>
           </button>
         </div>
+
+        {/* ── Build badge — admin only, tray footer ─────────────────────────── */}
+        {isAdmin && (
+          <div className="mt-3 pt-2.5 border-t border-white/5 flex items-center justify-center gap-2">
+            {BUILD_SHA !== "local" ? (
+              <>
+                {/* pulsing green dot */}
+                <span className="relative flex h-1.5 w-1.5 shrink-0">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-pass opacity-50" />
+                  <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-pass" />
+                </span>
+                <span
+                  className="font-mono text-[9px] text-pass opacity-75 tracking-widest select-none cursor-default"
+                  title={buildTooltip}
+                >
+                  {BUILD_SHA}
+                </span>
+                {BUILD_BRANCH && (
+                  <>
+                    <span className="text-[9px] text-t-muted opacity-30">·</span>
+                    <span className="text-[9px] text-t-muted opacity-50 font-mono tracking-wide select-none">
+                      {BUILD_BRANCH}
+                    </span>
+                  </>
+                )}
+              </>
+            ) : (
+              <>
+                <span className="relative flex h-1.5 w-1.5 shrink-0">
+                  <span className="relative inline-flex rounded-full h-1.5 w-1.5 bg-pend" />
+                </span>
+                <span className="font-mono text-[9px] text-pend opacity-60 tracking-widest select-none">
+                  local dev
+                </span>
+              </>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Nav bar */}

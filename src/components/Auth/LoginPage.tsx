@@ -32,14 +32,14 @@ const LoginPage: React.FC = () => {
     return () => ctx.revert();
   }, []);
 
-  // FIX #2 — ticks every second so button + error both count down live
+  // Ticks every second so button + error both count down live
   useEffect(() => {
     if (!blockedUntil) return;
     const interval = setInterval(() => {
       if (new Date() >= blockedUntil) {
         setBlockedUntil(null);
         setError("");
-        setRemaining(null); // FIX #4 — let next submission populate from server
+        setRemaining(null);
       } else {
         const s = Math.ceil((blockedUntil.getTime() - Date.now()) / 1000);
         setError(`Too many attempts. Try again in ${s}s.`);
@@ -67,6 +67,7 @@ const LoginPage: React.FC = () => {
     setLoading(true);
 
     try {
+      // ── Step 1: rate-gate check ──────────────────────────────────────────
       const { data: gateData, error: gateError } = await supabase.rpc(
         "record_login_attempt",
         { p_email: email.toLowerCase().trim() }
@@ -82,7 +83,6 @@ const LoginPage: React.FC = () => {
 
       if (!gate.allowed) {
         const until = gate.blocked_until ? new Date(gate.blocked_until) : null;
-        // FIX #1 — compute seconds from local `until`, not from state (not flushed yet)
         const secsLeft = until
           ? Math.max(0, Math.ceil((until.getTime() - Date.now()) / 1000))
           : 0;
@@ -93,12 +93,11 @@ const LoginPage: React.FC = () => {
         return;
       }
 
+      // ── Step 2: sign in ──────────────────────────────────────────────────
       const { error: signInError } = await signIn(email, password);
 
       if (signInError) {
-        // FIX — remaining only updated on failure, never on success
         setRemaining(gate.remaining);
-        // FIX #3 — reordered so remaining === 0 is checked first (was dead code before)
         setError(
           gate.remaining === 0
             ? "Account temporarily blocked. Try again in 5 minutes."
@@ -107,7 +106,30 @@ const LoginPage: React.FC = () => {
             : `Invalid email or password. ${gate.remaining} attempts remaining.`
         );
       } else {
-        // FIX — clear remaining so the hint never flashes on successful login
+        // ── Step 3: admin-managed block check ──────────────────────────────
+        // Fetch the profile immediately after auth succeeds.
+        // If an admin has blocked this account, sign back out and show a
+        // clear message — the session is never surfaced to the rest of the app.
+        const { data: profile, error: profileError } = await supabase
+          .from("profiles")
+          .select("is_blocked")
+          .eq("id", (await supabase.auth.getUser()).data.user?.id ?? "")
+          .single();
+
+        if (profileError) {
+          // Profile fetch failed — still let them in rather than locking out
+          // on a transient DB error. Silent failure is preferable here.
+          console.warn("Could not verify account status:", profileError.message);
+        } else if (profile?.is_blocked) {
+          // Sign the session back out immediately — nothing else in the app
+          // will mount because the auth state change hasn't propagated yet.
+          await supabase.auth.signOut();
+          setError("Your account has been blocked. Please contact an administrator.");
+          setLoading(false);
+          return;
+        }
+
+        // ── Step 4: successful login cleanup ─────────────────────────────
         setRemaining(null);
         await supabase.rpc("clear_login_attempts", {
           p_email: email.toLowerCase().trim(),

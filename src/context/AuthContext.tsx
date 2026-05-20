@@ -5,7 +5,7 @@ export interface AuthUser {
   id: string;
   email: string;
   display_name: string;
-  role?: "admin" | "user" | string;
+  role?: "admin" | "tester" | string;
 }
 
 interface AuthCtx {
@@ -19,17 +19,21 @@ interface AuthCtx {
 const Ctx = createContext<AuthCtx>({} as AuthCtx);
 
 // ── Profile loader ─────────────────────────────────────────────────────────────
+// Returns null for two cases that must both terminate the session:
+//   • disabled   — legacy hard-disable flag
+//   • is_blocked — admin-managed block (set via UsersPage toggle / block-all RPC)
+// handleSession treats null as "sign out immediately", so no extra branching needed.
 const loadProfile = async (
   user_id: string,
   email: string
 ): Promise<AuthUser | null> => {
   const { data } = await supabase
     .from("profiles")
-    .select("display_name, role, disabled")
+    .select("display_name, role, disabled, is_blocked")
     .eq("id", user_id)
     .single();
 
-  if (data?.disabled) return null;
+  if (data?.disabled || data?.is_blocked) return null;
 
   return {
     id: user_id,
@@ -40,8 +44,8 @@ const loadProfile = async (
 };
 
 // ── Update logged_in ───────────────────────────────────────────────────────────
-// Exported so ActiveLockContext can call it during heartbeat
-// Fires the Postgres trigger that cleans stale test_locks
+// Exported so ActiveLockContext can call it during heartbeat.
+// Fires the Postgres trigger that cleans stale test_locks.
 export const updateLoggedIn = async (user_id: string) => {
   const { error } = await supabase
     .from("profiles")
@@ -69,6 +73,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   //
   // isLoading stays true until loadProfile resolves — the spinner covers the
   // gap so there is no visible flash.
+  //
+  // NOTE on is_blocked: loadProfile returns null for both disabled and
+  // is_blocked accounts. handleSession signs out on null, so a blocked user
+  // never reaches the app regardless of how the session was established.
+  // The LoginPage additionally shows a specific "blocked" error message via
+  // its own post-signIn check, but this is the authoritative enforcement layer.
   const handleSession = async (sessionUser: {
     id: string;
     email?: string | null;
@@ -88,8 +98,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   };
 
   // ── Periodic logged_in refresh while user is active ────────────────────────
-  // Keeps the stale lock trigger firing every 2min even if user stays on
-  // dashboard and never enters a test — covers force-close scenarios
+  // Keeps the stale lock trigger firing every 2min even if the user stays on
+  // the dashboard and never enters a test — covers force-close scenarios.
   useEffect(() => {
     if (!user) return;
 
