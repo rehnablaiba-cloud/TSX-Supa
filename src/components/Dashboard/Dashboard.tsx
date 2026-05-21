@@ -82,7 +82,7 @@ interface Props {
 type ChartTab = "bar" | "area" | "line" | "radar" | "pie";
 
 // ─── ChartErrorBoundary ───────────────────────────────────────────────────────
-class ChartErrorBoundary extends React.Component
+class ChartErrorBoundary extends React.Component<
   { children: React.ReactNode },
   { hasError: boolean }
 > {
