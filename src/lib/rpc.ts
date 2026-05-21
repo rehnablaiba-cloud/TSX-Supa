@@ -464,13 +464,23 @@ export function fetchDashboardSummaries(): Promise<DashboardModuleSummary[]> {
 export function fetchActiveLocks(): Promise<ActiveLock[]> {
   return callRpc(async () => {
     const { data: sessionData } = await supabase.auth.getSession();
-    const userEmail = sessionData?.session?.user?.email;
-    if (!userEmail) return [];
+    const userId = sessionData?.session?.user?.id;
+    if (!userId) return [];
+
+    // Resolve current user's display_name
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("display_name")
+      .eq("id", userId)
+      .single();
+
+    const displayName = profile?.display_name;
+    if (!displayName) return [];
 
     const { data: locks, error: lockErr } = await supabase
       .from("test_locks")
       .select("id, module_test_id, locked_by_name, locked_at")
-      .eq("locked_by_name", userEmail);
+      .eq("locked_by_name", displayName);
 
     if (lockErr || !locks || locks.length === 0) return [];
 
@@ -497,7 +507,6 @@ export function fetchActiveLocks(): Promise<ActiveLock[]> {
     });
   });
 }
-
 /**
  * Count of other users' active locks per module name.
  * Source: Supabase — fully dynamic.
