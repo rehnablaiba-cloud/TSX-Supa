@@ -82,7 +82,7 @@ interface Props {
 type ChartTab = "bar" | "area" | "line" | "radar" | "pie";
 
 // ─── ChartErrorBoundary ───────────────────────────────────────────────────────
-class ChartErrorBoundary extends React.Component<
+class ChartErrorBoundary extends React.Component
   { children: React.ReactNode },
   { hasError: boolean }
 > {
@@ -166,8 +166,10 @@ const Dashboard: React.FC<Props> = ({ onNavigate }) => {
 
   const myLockCountByModule = useMemo(() => {
     const map = new Map<string, number>();
-    for (const lock of activeLocks)
-      map.set(lock.module_name, (map.get(lock.module_name) ?? 0) + 1);
+    for (const lock of activeLocks) {
+      const key = (lock.module_name ?? "").trim();
+      map.set(key, (map.get(key) ?? 0) + 1);
+    }
     return map;
   }, [activeLocks]);
 
@@ -178,7 +180,7 @@ const Dashboard: React.FC<Props> = ({ onNavigate }) => {
     [modules]
   );
 
-  // ── Export — pass DashboardModuleSummary[] straight through ───────────────
+  // ── Export ────────────────────────────────────────────────────────────────
   const handleExportCSV  = useCallback(() => exportDashboardCSV(modules),  [modules]);
   const handleExportPDF  = useCallback(() => exportDashboardPDF(modules),  [modules]);
   const handleExportDOCX = useCallback(() => exportDashboardDocx(modules), [modules]);
@@ -219,7 +221,6 @@ const Dashboard: React.FC<Props> = ({ onNavigate }) => {
   // ── Render ────────────────────────────────────────────────────────────────
   return (
     <div className="p-6 flex flex-col gap-6 pb-24 md:pb-6">
-      {/* Export Modal */}
       <ExportModal
         isOpen={showExportModal}
         onClose={() => setShowExportModal(false)}
@@ -266,7 +267,9 @@ const Dashboard: React.FC<Props> = ({ onNavigate }) => {
             onClick={() => summariesQuery.refetch()}
             disabled={summariesQuery.isFetching}
             title="Refresh"
-            className="flex items-center gap-1.5 px-3 py-2 text-sm font-semibold rounded-lg transition bg-bg-card hover:bg-bg-surface border border-(--border-color) text-t-primary disabled:opacity-40 disabled:cursor-not-allowed"
+            className="flex items-center gap-1.5 px-3 py-2 text-sm font-semibold rounded-lg transition
+              bg-bg-card hover:bg-bg-surface border border-(--border-color) text-t-primary
+              disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <RefreshCw
               size={14}
@@ -276,7 +279,9 @@ const Dashboard: React.FC<Props> = ({ onNavigate }) => {
           <button
             onClick={() => setShowExportModal(true)}
             disabled={modules.length === 0}
-            className="flex items-center gap-1.5 px-4 py-2 text-sm font-semibold rounded-lg transition bg-bg-card hover:bg-bg-surface border border-(--border-color) text-t-primary disabled:opacity-40 disabled:cursor-not-allowed"
+            className="flex items-center gap-1.5 px-4 py-2 text-sm font-semibold rounded-lg transition
+              bg-bg-card hover:bg-bg-surface border border-(--border-color) text-t-primary
+              disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <Upload size={14} /> Export
           </button>
@@ -371,8 +376,8 @@ const Dashboard: React.FC<Props> = ({ onNavigate }) => {
       ) : (
         <div ref={gridRef} className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
           {modules.map((m) => {
-            const myLockCount    = myLockCountByModule.get(m.name) ?? 0;
-            const otherLockCount = otherLockedModules.get(m.name) ?? 0;
+            const myLockCount    = myLockCountByModule.get((m.name ?? "").trim()) ?? 0;
+            const otherLockCount = otherLockedModules.get((m.name ?? "").trim())  ?? 0;
 
             const hasBoth   = myLockCount > 0 && otherLockCount > 0;
             const myOnly    = myLockCount > 0 && otherLockCount === 0;

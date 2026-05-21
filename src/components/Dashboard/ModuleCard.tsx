@@ -3,7 +3,6 @@ import React from "react";
 import { Lock } from "lucide-react";
 import type { DashboardModuleSummary } from "../../lib/hooks";
 
-// ─── ModuleCard ───────────────────────────────────────────────────────────────
 interface ModuleCardProps {
   module:         DashboardModuleSummary;
   myLockCount:    number;
@@ -12,7 +11,6 @@ interface ModuleCardProps {
   onClick:        () => void;
 }
 
-// ─── SegmentedBar ─────────────────────────────────────────────────────────────
 interface SegmentedBarProps {
   passRate:   number;
   failPct:    number;
@@ -44,14 +42,37 @@ const SegmentedBar: React.FC<SegmentedBarProps> = ({ passRate, failPct, pendingP
   </div>
 );
 
-// ─── Per-card error boundary ───────────────────────────────────────────────────
-class CardErrorBoundary extends React.Component<
+// ─── Lock badge — icon + number superscript ───────────────────────────────────
+interface LockBadgeProps {
+  count: number;
+  color: string;
+  title: string;
+}
+
+const LockBadge: React.FC<LockBadgeProps> = ({ count, color, title }) => (
+  <span className="relative inline-flex items-center justify-center" title={title}>
+    <Lock size={13} style={{ color }} strokeWidth={2.2} />
+    <span
+      className="absolute -top-1.5 -right-1.5 min-w-[14px] h-[14px] rounded-full
+        text-[9px] font-bold flex items-center justify-center px-[3px] leading-none"
+      style={{
+        background: color,
+        color:      "var(--bg-surface)",
+        boxShadow:  "0 0 0 1.5px var(--bg-card)",
+      }}
+    >
+      {count}
+    </span>
+  </span>
+);
+
+// ─── Per-card error boundary ──────────────────────────────────────────────────
+class CardErrorBoundary extends React.Component
   { children: React.ReactNode; name: string },
   { hasError: boolean }
 > {
   state = { hasError: false };
   static getDerivedStateFromError() { return { hasError: true }; }
-
   render() {
     if (this.state.hasError)
       return (
@@ -109,30 +130,20 @@ const ModuleCardInner: React.FC<ModuleCardProps> = ({
         </div>
 
         {/* Badges */}
-        <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+        <div className="flex items-center gap-2.5 shrink-0">
           {myLockCount > 0 && (
-            <span
-              className="flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full border whitespace-nowrap"
-              style={{
-                color:       "var(--color-my-lock)",
-                borderColor: "color-mix(in srgb, var(--color-my-lock) 40%, transparent)",
-                background:  "color-mix(in srgb, var(--color-my-lock) 10%, transparent)",
-              }}
-            >
-              <Lock size={9} /> {myLockCount} My Lock{myLockCount > 1 ? "s" : ""}
-            </span>
+            <LockBadge
+              count={myLockCount}
+              color="var(--color-my-lock)"
+              title={`${myLockCount} locked by you`}
+            />
           )}
           {otherLockCount > 0 && (
-            <span
-              className="flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full border whitespace-nowrap"
-              style={{
-                color:       "var(--color-pend)",
-                borderColor: "color-mix(in srgb, var(--color-pend) 53%, transparent)",
-                background:  "color-mix(in srgb, var(--color-pend) 10%, transparent)",
-              }}
-            >
-              <Lock size={9} /> {otherLockCount} Locked
-            </span>
+            <LockBadge
+              count={otherLockCount}
+              color="var(--color-pend)"
+              title={`${otherLockCount} locked by others`}
+            />
           )}
           <span
             className="text-[10px] font-bold px-2 py-0.5 rounded-full border whitespace-nowrap tracking-wide"
@@ -188,7 +199,6 @@ const ModuleCardInner: React.FC<ModuleCardProps> = ({
   );
 };
 
-// Wrap with per-card error boundary
 const ModuleCard: React.FC<ModuleCardProps> = (props) => (
   <CardErrorBoundary name={props.module.name}>
     <ModuleCardInner {...props} />
