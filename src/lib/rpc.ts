@@ -517,7 +517,16 @@ export function fetchActiveLocks(): Promise<ActiveLock[]> {
 export function fetchOtherActiveLockModules(): Promise<Map<string, number>> {
   return callRpc(async () => {
     const { data: sessionData } = await supabase.auth.getSession();
-    const userEmail = sessionData?.session?.user?.email;
+    const userId = sessionData?.session?.user?.id;
+
+    // Resolve current user's display_name
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("display_name")
+      .eq("id", userId)
+      .single();
+
+    const displayName = profile?.display_name ?? "";
 
     const { data: locks, error } = await supabase
       .from("test_locks")
@@ -525,7 +534,7 @@ export function fetchOtherActiveLockModules(): Promise<Map<string, number>> {
 
     if (error || !locks || locks.length === 0) return new Map();
 
-    const otherLocks = locks.filter((l: any) => l.locked_by_name !== userEmail);
+    const otherLocks = locks.filter((l: any) => l.locked_by_name !== displayName);
     if (otherLocks.length === 0) return new Map();
 
     const module_test_ids = otherLocks.map((l: any) => l.module_test_id);

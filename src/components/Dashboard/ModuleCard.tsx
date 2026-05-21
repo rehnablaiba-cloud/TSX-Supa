@@ -50,22 +50,25 @@ interface LockBadgeProps {
 }
 
 const LockBadge: React.FC<LockBadgeProps> = ({ count, color, title }) => (
-  <span className="relative inline-flex items-center justify-center" title={title}>
-    <Lock size={13} style={{ color }} strokeWidth={2.2} />
+  <span
+    className="relative inline-flex items-center justify-center w-5 h-5"
+    title={title}
+  >
+    <Lock size={11} style={{ color }} strokeWidth={2.5} />
     <span
-      className="absolute -top-1.5 -right-1.5 min-w-[14px] h-[14px] rounded-full
-        text-[9px] font-bold flex items-center justify-center px-[3px] leading-none"
+      className="absolute -top-1 -right-1 w-[13px] h-[13px] rounded-full
+        text-[8px] font-black flex items-center justify-center leading-none"
       style={{
-        background: color,
-        color:      "var(--bg-surface)",
-        boxShadow:  "0 0 0 1.5px var(--bg-card)",
+        background:  color,
+        color:       "var(--bg-surface)",
+        boxShadow:   "0 0 0 1px var(--bg-card)",
+        fontSize:    "7px",
       }}
     >
       {count}
     </span>
   </span>
 );
-
 // ─── Per-card error boundary ──────────────────────────────────────────────────
 interface CardEBProps { children: React.ReactNode; name: string; }
 interface CardEBState { hasError: boolean; }
