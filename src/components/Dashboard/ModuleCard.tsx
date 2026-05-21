@@ -67,12 +67,13 @@ const LockBadge: React.FC<LockBadgeProps> = ({ count, color, title }) => (
 );
 
 // ─── Per-card error boundary ──────────────────────────────────────────────────
-class CardErrorBoundary extends React.Component
-  { children: React.ReactNode; name: string },
-  { hasError: boolean }
-> {
-  state = { hasError: false };
-  static getDerivedStateFromError() { return { hasError: true }; }
+interface CardEBProps { children: React.ReactNode; name: string; }
+interface CardEBState { hasError: boolean; }
+
+class CardErrorBoundary extends React.Component {
+  props!: CardEBProps;
+  state: CardEBState = { hasError: false };
+  static getDerivedStateFromError(): CardEBState { return { hasError: true }; }
   render() {
     if (this.state.hasError)
       return (
@@ -81,14 +82,14 @@ class CardErrorBoundary extends React.Component
           style={{ borderColor: "color-mix(in srgb, var(--color-fail) 30%, transparent)" }}
         >
           <span className="text-xs font-semibold text-t-muted truncate max-w-full px-2">
-            {this.props.name}
+            {(this.props as CardEBProps).name}
           </span>
           <span className="text-[11px] text-t-muted opacity-60">
             Failed to render — refresh to retry
           </span>
         </div>
       );
-    return this.props.children;
+    return (this.props as CardEBProps).children;
   }
 }
 
@@ -173,7 +174,7 @@ const ModuleCardInner: React.FC<ModuleCardProps> = ({
           {pending} Pending
         </span>
         <span
-          className="flex items-center gap-1 text-xs font-semibold rounded-full px-2.5 py-0.5 border"
+          className="flex items-center gap-1 text-xs font-semibold rounded-full px-2.5 py-0.5 borrder"
           style={{
             color:       "var(--text-primary)",
             borderColor: "var(--border-color)",
