@@ -23,10 +23,10 @@ const SegmentedBar: React.FC<SegmentedBarProps> = ({ passRate, failPct, pendingP
     style={{ background: "var(--bg-surface)" }}
   >
     {([
-      { pct: passRate,   color: "var(--color-pass)" },
-      { pct: failPct,    color: "var(--color-fail)" },
-      { pct: pendingPct, color: "var(--text-muted)" },
-    ] as const).map((seg, i) =>
+          { pct: passRate,   color: "var(--color-pass)" },
+          { pct: failPct,    color: "var(--color-fail)" },
+          { pct: pendingPct, color: "var(--text-muted)" },
+        ]).map((seg, i) =>
       seg.pct > 0 ? (
         <div
           key={i}
