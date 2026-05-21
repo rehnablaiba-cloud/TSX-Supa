@@ -142,13 +142,13 @@ const ModuleCardInner: React.FC<ModuleCardProps> = ({
               title={`${myLockCount} locked by you`}
             />
           )}
-          {otherLockCount > 0 && (
-            <LockBadge
-              count={otherLockCount}
-              color="var(--color-pend)"
-              title={`${otherLockCount} locked by others`}
-            />
-          )}
+         {otherLockCount > 0 && (
+  <LockBadge
+    count={otherLockCount}
+    color="var(--color-pend)"
+    title={`${otherLockCount} locked by others`}
+  />
+)}
           <span
             className="text-[10px] font-bold px-2 py-0.5 rounded-full border whitespace-nowrap tracking-wide"
             style={{
