@@ -71,7 +71,7 @@ interface CardEBProps { children: React.ReactNode; name: string; }
 interface CardEBState { hasError: boolean; }
 
 class CardErrorBoundary extends React.Component {
-  props!: CardEBProps;
+  declare props: CardEBProps;
   state: CardEBState = { hasError: false };
   static getDerivedStateFromError(): CardEBState { return { hasError: true }; }
   render() {
