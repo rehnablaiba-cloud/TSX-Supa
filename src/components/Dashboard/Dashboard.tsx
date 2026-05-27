@@ -81,6 +81,31 @@ interface Props {
 
 type ChartTab = "bar" | "area" | "line" | "radar" | "pie";
 
+// ─── IconButton — square icon-only button with hover tooltip ──────────────────
+const ICON_BTN_BASE =
+  "relative flex items-center justify-center p-2 rounded-lg transition " +
+  "bg-bg-card hover:bg-bg-surface border border-(--border-color) text-t-primary " +
+  "disabled:opacity-40 disabled:cursor-not-allowed group";
+
+const IconButton: React.FC<{
+  label: string;
+  onClick: () => void;
+  disabled?: boolean;
+  children: React.ReactNode;
+}> = ({ label, onClick, disabled, children }) => (
+  <button onClick={onClick} disabled={disabled} className={ICON_BTN_BASE}>
+    {children}
+    <span
+      className="pointer-events-none absolute top-full left-1/2 -translate-x-1/2 mt-2
+        px-2 py-1 text-xs font-medium whitespace-nowrap rounded-md z-20
+        bg-bg-card border border-(--border-color) text-t-primary shadow-sm
+        opacity-0 group-hover:opacity-100 transition-opacity duration-150"
+    >
+      {label}
+    </span>
+  </button>
+);
+
 // ─── ChartErrorBoundary ───────────────────────────────────────────────────────
 class ChartErrorBoundary extends React.Component<
   { children: React.ReactNode },
@@ -229,24 +254,25 @@ const Dashboard: React.FC<Props> = ({ onNavigate }) => {
         stats={globalStats}
         options={[
           {
+            // Fix 1: standardise to semantic Tailwind class names (was bg-(--bg-card) arbitrary syntax)
             label:      "CSV",
             icon:       <FileSpreadsheet size={16} />,
-            color:      "bg-(--bg-card) border border-(--border-color) text-(--text-primary)",
-            hoverColor: "hover:bg-(--bg-surface) hover:border-(--color-brand)",
+            color:      "bg-bg-card border border-(--border-color) text-t-primary",
+            hoverColor: "hover:bg-bg-surface hover:border-(--color-brand)",
             onConfirm:  handleExportCSV,
           },
           {
             label:      "PDF",
             icon:       <FileText size={16} />,
-            color:      "bg-(--bg-card) border border-(--border-color) text-(--text-primary)",
-            hoverColor: "hover:bg-(--bg-surface) hover:border-(--color-brand)",
+            color:      "bg-bg-card border border-(--border-color) text-t-primary",
+            hoverColor: "hover:bg-bg-surface hover:border-(--color-brand)",
             onConfirm:  handleExportPDF,
           },
           {
             label:      "DOCX",
             icon:       <FileDown size={16} />,
-            color:      "bg-(--bg-card) border border-(--border-color) text-(--text-primary)",
-            hoverColor: "hover:bg-(--bg-surface) hover:border-(--color-brand)",
+            color:      "bg-bg-card border border-(--border-color) text-t-primary",
+            hoverColor: "hover:bg-bg-surface hover:border-(--color-brand)",
             onConfirm:  handleExportDOCX,
           },
         ]}
@@ -262,29 +288,28 @@ const Dashboard: React.FC<Props> = ({ onNavigate }) => {
               : `${modules.length} Trainset${modules.length !== 1 ? "s" : ""} tracked`}
           </p>
         </div>
+
+        {/* Fix 2: both buttons are now icon-only, square (p-2, size={16}),
+            with a hover tooltip overlay instead of visible text/title attr    */}
         <div className="flex items-center gap-2">
-          <button
+          <IconButton
+            label="Refresh"
             onClick={() => summariesQuery.refetch()}
             disabled={summariesQuery.isFetching}
-            title="Refresh"
-            className="flex items-center gap-1.5 px-3 py-2 text-sm font-semibold rounded-lg transition
-              bg-bg-card hover:bg-bg-surface border border-(--border-color) text-t-primary
-              disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <RefreshCw
-              size={14}
+              size={16}
               style={{ animation: isRefreshing ? "refreshSpin 0.8s linear infinite" : "none" }}
             />
-          </button>
-          <button
+          </IconButton>
+
+          <IconButton
+            label="Export"
             onClick={() => setShowExportModal(true)}
             disabled={modules.length === 0}
-            className="flex items-center gap-1.5 px-4 py-2 text-sm font-semibold rounded-lg transition
-              bg-bg-card hover:bg-bg-surface border border-(--border-color) text-t-primary
-              disabled:opacity-40 disabled:cursor-not-allowed"
           >
-            <Upload size={14} /> Export
-          </button>
+            <Upload size={16} />
+          </IconButton>
         </div>
       </div>
 
@@ -315,7 +340,8 @@ const Dashboard: React.FC<Props> = ({ onNavigate }) => {
                   className="px-3 py-1 text-xs font-semibold rounded-md transition-all"
                   style={
                     activeChart === tab.key
-                      ? { background: "var(--color-brand)", color: "#fff" }
+                      // Fix 3: active tab text was hardcoded #fff — use CSS var
+                      ? { background: "var(--color-brand)", color: "var(--text-on-brand)" }
                       : { color: "var(--text-muted)" }
                   }
                 >
@@ -334,13 +360,14 @@ const Dashboard: React.FC<Props> = ({ onNavigate }) => {
                 </div>
                 <div className="flex flex-col gap-3">
                   {[
-                    { label: "Total Steps", value: globalStats[0].value, color: "var(--color-brand)" },
-                    { label: "Pass",        value: globalStats[1].value, color: "var(--color-pass)"  },
-                    { label: "Fail",        value: globalStats[2].value, color: "var(--color-fail)"  },
+                    { label: "Total Steps", value: globalStats[0].value, color: "var(--color-brand)"   },
+                    { label: "Pass",        value: globalStats[1].value, color: "var(--color-pass)"    },
+                    { label: "Fail",        value: globalStats[2].value, color: "var(--color-fail)"    },
                     {
                       label: "Pending",
                       value: globalStats[0].value - globalStats[1].value - globalStats[2].value,
-                      color: "var(--text-muted)",
+                      // Fix 4: was var(--text-muted) — use semantic data color token
+                      color: "var(--color-pending)",
                     },
                   ].map((stat) => (
                     <div
@@ -383,8 +410,14 @@ const Dashboard: React.FC<Props> = ({ onNavigate }) => {
             const myOnly    = myLockCount > 0 && otherLockCount === 0;
             const otherOnly = otherLockCount > 0 && myLockCount === 0;
 
+            // Fix 5: hasBoth and otherOnly now carry matching border + background
+            // so all three lock states have equal visual treatment
             const cardStyle: React.CSSProperties = hasBoth
-              ? { animation: "dualPulse 2.6s ease-in-out infinite" }
+              ? {
+                  border:     "1.5px solid rgba(var(--neon-cyan),0.55)",
+                  background: "linear-gradient(135deg,rgba(var(--neon-cyan),0.07) 0%,rgba(var(--neon-amber),0.07) 100%)",
+                  animation:  "dualPulse 2.6s ease-in-out infinite",
+                }
               : myOnly
               ? {
                   border:     "1.5px solid rgba(var(--neon-cyan),0.55)",
@@ -392,7 +425,11 @@ const Dashboard: React.FC<Props> = ({ onNavigate }) => {
                   animation:  "neonPulse 2.6s ease-in-out infinite",
                 }
               : otherOnly
-              ? { animation: "amberPulse 2.6s ease-in-out infinite" }
+              ? {
+                  border:     "1.5px solid rgba(var(--neon-amber),0.55)",
+                  background: "linear-gradient(135deg,rgba(var(--neon-amber),0.07) 0%,transparent 60%)",
+                  animation:  "amberPulse 2.6s ease-in-out infinite",
+                }
               : {};
 
             return (
@@ -407,8 +444,9 @@ const Dashboard: React.FC<Props> = ({ onNavigate }) => {
             );
           })}
 
+          {/* Fix 6: col-span-3 → col-span-full (grid is 1/2/3 cols depending on breakpoint) */}
           {modules.length === 0 && (
-            <div className="col-span-3 text-center text-t-muted py-20">
+            <div className="col-span-full text-center text-t-muted py-20">
               No modules yet.
             </div>
           )}
