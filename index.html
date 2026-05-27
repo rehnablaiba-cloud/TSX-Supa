@@ -57,8 +57,7 @@
           "--color-brand-bg": "rgba(37,99,235,0.10)",
           "--color-pass": "#22c55e",
           "--color-fail": "#ef4444",
-          "--color-pend": "#f59e0b",
-          "--color-pending": "#f59e0b",
+          "--color-pend": "#94a3b8",
           "--color-warn": "#f59e0b",
           "--color-my-lock": "#22d3ee",
           "--color-other-lock": "#f59e0b",
@@ -88,8 +87,7 @@
           "--color-brand-bg": "rgba(59,130,246,0.15)",
           "--color-pass": "#22c55e",
           "--color-fail": "#ef4444",
-          "--color-pend": "#f59e0b",
-          "--color-pending": "#f59e0b",
+          "--color-pend": "#94a3b8",
           "--color-warn": "#f59e0b",
           "--color-my-lock": "#22d3ee",
           "--color-other-lock": "#f59e0b",
@@ -152,7 +150,13 @@
           );
           if (storedStatus && typeof storedStatus === "object") {
             for (const [key, value] of Object.entries(storedStatus)) {
-              if (value) root.style.setProperty(`--color-${key}`, value);
+              if (value) {
+                root.style.setProperty(`--color-${key}`, value);
+                // Mirror "pend" → "pending" so components using either token name work
+                if (key === "pend") {
+                  root.style.setProperty("--color-pending", value);
+                }
+              }
             }
           }
         } catch {}
@@ -256,7 +260,13 @@
 
             for (const [key, value] of Object.entries(activeOverrides)) {
               const cssVar = cssVarMap[key];
-              if (cssVar && value) root.style.setProperty(cssVar, value);
+              if (cssVar && value) {
+                root.style.setProperty(cssVar, value);
+                // Also mirror pend → pending in overrides
+                if (key === "colorPend") {
+                  root.style.setProperty("--color-pending", value);
+                }
+              }
             }
           }
         } catch {}
