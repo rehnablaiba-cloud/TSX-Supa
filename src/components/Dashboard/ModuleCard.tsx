@@ -11,11 +11,11 @@ interface ModuleCardProps {
   onClick:        () => void;
 }
 
-// ─── Segmented bar — 2 px tall, always-visible track, inline % label ──────────
+// ─── Segmented bar ────────────────────────────────────────────────────────────
 interface SegmentedBarProps {
-  passRate:      number;
-  failPct:       number;
-  pendingPct:    number;
+  passRate:       number;
+  failPct:        number;
+  pendingPct:     number;
   passLabelColor: string;
 }
 
@@ -23,7 +23,6 @@ const SegmentedBar: React.FC<SegmentedBarProps> = ({
   passRate, failPct, pendingPct, passLabelColor,
 }) => (
   <div className="flex items-center gap-1.5">
-    {/* Track — always visible even at 0 % */}
     <div
       className="flex-1 h-[3px] rounded-full overflow-hidden flex gap-px"
       style={{
@@ -49,8 +48,6 @@ const SegmentedBar: React.FC<SegmentedBarProps> = ({
         ) : null
       )}
     </div>
-
-    {/* Percentage — same line as bar, no separate row */}
     <span
       className="text-[10px] font-bold tabular-nums shrink-0 w-7 text-right"
       style={{ color: passLabelColor }}
@@ -60,36 +57,33 @@ const SegmentedBar: React.FC<SegmentedBarProps> = ({
   </div>
 );
 
-// ─── IconBadge — unified icon + superscript count ─────────────────────────────
-interface IconBadgeProps {
-  icon:   React.ReactNode;
-  count:  number;
-  color:  string;
-  title:  string;
-  small?: boolean;
+// ─── StatPill — inline icon + number, no superscript ─────────────────────────
+// Replaces the old IconBadge. Icon and count sit side-by-side so the eye
+// reads them as a single unit without any spatial hunting.
+interface StatPillProps {
+  icon:    React.ReactNode;
+  count:   number;
+  color:   string;
+  title:   string;
+  small?:  boolean;           // compact variant used in the header row
 }
 
-const IconBadge: React.FC<IconBadgeProps> = ({ icon, count, color, title, small = false }) => (
+const StatPill: React.FC<StatPillProps> = ({ icon, count, color, title, small = false }) => (
   <span
-    className="relative inline-flex items-center justify-center shrink-0"
-    style={{ width: small ? "20px" : "26px", height: small ? "20px" : "26px" }}
+    className="inline-flex items-center gap-0.5 shrink-0"
     title={title}
+    style={{ color }}
   >
-    <span style={{ color }}>{icon}</span>
+    {/* Icon — inherits color from parent */}
+    <span className="flex items-center leading-none">
+      {icon}
+    </span>
+    {/* Count — same colour, no floating bubble */}
     <span
-      className="absolute -top-1.5 -right-1.5 rounded-full font-black
-        flex items-center justify-center leading-none"
-      style={{
-        minWidth:   small ? "13px" : "15px",
-        height:     small ? "13px" : "15px",
-        fontSize:   small ? "7px"  : "7.5px",
-        padding:    "0 2px",
-        background: color,
-        color:      "var(--text-on-brand)",
-        boxShadow:  "0 0 0 1.5px var(--bg-card)",
-      }}
+      className="tabular-nums font-semibold leading-none"
+      style={{ fontSize: small ? "10px" : "11px" }}
     >
-      {count > 999 ? "999+" : count}
+      {count > 9999 ? "9999+" : count}
     </span>
   </span>
 );
@@ -144,7 +138,7 @@ const ModuleCardInner: React.FC<ModuleCardProps> = ({
         transition-all duration-300 cursor-pointer group"
       style={cardStyle}
     >
-      {/* Header — name / description / badges */}
+      {/* ── Header: name / description / lock + test count ── */}
       <div className="flex items-start gap-2 mb-2.5">
         <span
           className="w-2 h-2 rounded-full mt-1.5 shrink-0"
@@ -160,10 +154,10 @@ const ModuleCardInner: React.FC<ModuleCardProps> = ({
           )}
         </div>
 
-        {/* Locks + test count */}
+        {/* Lock + test count — compact inline pills */}
         <div className="flex items-center gap-2 shrink-0">
           {myLockCount > 0 && (
-            <IconBadge
+            <StatPill
               icon={<Lock size={10} strokeWidth={2.5} />}
               count={myLockCount}
               color="var(--color-my-lock)"
@@ -172,7 +166,7 @@ const ModuleCardInner: React.FC<ModuleCardProps> = ({
             />
           )}
           {otherLockCount > 0 && (
-            <IconBadge
+            <StatPill
               icon={<Lock size={10} strokeWidth={2.5} />}
               count={otherLockCount}
               color="var(--color-pending)"
@@ -180,7 +174,7 @@ const ModuleCardInner: React.FC<ModuleCardProps> = ({
               small
             />
           )}
-          <IconBadge
+          <StatPill
             icon={<FlaskConical size={10} strokeWidth={2} />}
             count={test_count}
             color="var(--color-brand)"
@@ -190,27 +184,28 @@ const ModuleCardInner: React.FC<ModuleCardProps> = ({
         </div>
       </div>
 
-      {/* Step stat icons */}
-      <div className="flex items-center gap-4 mb-3">
-        <IconBadge
+      {/* ── Step stats — icon beside its number, coloured ── */}
+      {/* Each pair is one visual token: no superscript, no spatial gap to bridge */}
+      <div className="flex items-center gap-3.5 mb-3">
+        <StatPill
           icon={<Check size={12} strokeWidth={2.5} />}
           count={pass}
           color="var(--color-pass)"
           title={`${pass} passed`}
         />
-        <IconBadge
+        <StatPill
           icon={<X size={12} strokeWidth={2.5} />}
           count={fail}
           color="var(--color-fail)"
           title={`${fail} failed`}
         />
-        <IconBadge
+        <StatPill
           icon={<Clock size={12} strokeWidth={2} />}
           count={pending}
           color="var(--color-pending)"
           title={`${pending} pending`}
         />
-        <IconBadge
+        <StatPill
           icon={<Layers size={12} strokeWidth={2} />}
           count={total}
           color="var(--color-brand)"
@@ -218,7 +213,7 @@ const ModuleCardInner: React.FC<ModuleCardProps> = ({
         />
       </div>
 
-      {/* Progress — 3 px bar + inline % on one row, no separate label */}
+      {/* ── Progress bar ── */}
       <SegmentedBar
         passRate={passRate}
         failPct={failPct}
