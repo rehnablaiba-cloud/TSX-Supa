@@ -40,20 +40,19 @@ function distributePercentages(pass: number, fail: number, pending: number, tota
 
 // ─── Segmented bar ────────────────────────────────────────────────────────────
 interface SegmentedBarProps {
-  passRate:       number;
-  failPct:        number;
-  pendingPct:     number;
-  passLabelColor: string;
-  total:          number;
-  pass:           number;
-  fail:           number;
-  pending:        number;
+  passRate:   number;
+  failPct:    number;
+  pendingPct: number;
+  total:      number;
+  pass:       number;
+  fail:       number;
+  pending:    number;
 }
 
 const SegmentedBar: React.FC<SegmentedBarProps> = ({
-  passRate, failPct, pendingPct, passLabelColor, total, pass, fail, pending,
+  passRate, failPct, pendingPct, total, pass, fail, pending,
 }) => (
-  <div className="flex items-center gap-2">
+  <div className="w-full">
     <span className="sr-only">
       {total === 0
         ? "No steps recorded."
@@ -61,7 +60,7 @@ const SegmentedBar: React.FC<SegmentedBarProps> = ({
     </span>
 
     <div
-      className="flex-1 h-1.5 rounded-full overflow-hidden flex"
+      className="h-1.5 rounded-full overflow-hidden flex w-full"
       style={{ backgroundColor: "var(--border-color)" }}
     >
       {([
@@ -82,13 +81,6 @@ const SegmentedBar: React.FC<SegmentedBarProps> = ({
         ) : null
       )}
     </div>
-
-    <span
-      className="text-xs font-bold tabular-nums shrink-0 w-8 text-right"
-      style={{ color: passLabelColor }}
-    >
-      {total === 0 ? "—" : `${passRate}%`}
-    </span>
   </div>
 );
 
@@ -223,31 +215,40 @@ const ModuleCardInner: React.FC<ModuleCardProps> = ({
         </span>
       </span>
 
-      <span className="flex items-center gap-3 flex-wrap mb-3 block">
-        <StatPill
-          icon={<Check size={14} strokeWidth={2.5} color="var(--color-pass)" />}
-          count={pass}
-          color="var(--color-pass)"
-          title={`${pass} passed`}
-        />
-        <StatPill
-          icon={<X size={14} strokeWidth={2.5} color="var(--color-fail)" />}
-          count={fail}
-          color="var(--color-fail)"
-          title={`${fail} failed`}
-        />
-        <StatPill
-          icon={<Clock size={14} strokeWidth={2} color="var(--color-pending)" />}
-          count={pending}
-          color="var(--color-pending)"
-          title={`${pending} pending`}
-        />
-        <StatPill
-          icon={<Layers size={14} strokeWidth={2} color="var(--color-brand)" />}
-          count={total}
-          color="var(--color-brand)"
-          title={`${total} total steps`}
-        />
+      <span className="flex items-center gap-3 flex-wrap mb-3 block justify-between">
+        <span className="flex items-center gap-3 flex-wrap">
+          <StatPill
+            icon={<Check size={14} strokeWidth={2.5} color="var(--color-pass)" />}
+            count={pass}
+            color="var(--color-pass)"
+            title={`${pass} passed`}
+          />
+          <StatPill
+            icon={<X size={14} strokeWidth={2.5} color="var(--color-fail)" />}
+            count={fail}
+            color="var(--color-fail)"
+            title={`${fail} failed`}
+          />
+          <StatPill
+            icon={<Clock size={14} strokeWidth={2} color="var(--color-pending)" />}
+            count={pending}
+            color="var(--color-pending)"
+            title={`${pending} pending`}
+          />
+          <StatPill
+            icon={<Layers size={14} strokeWidth={2} color="var(--color-brand)" />}
+            count={total}
+            color="var(--color-brand)"
+            title={`${total} total steps`}
+          />
+        </span>
+
+        <span
+          className="text-xs font-bold tabular-nums shrink-0 w-8 text-right"
+          style={{ color: passLabelColor }}
+        >
+          {total === 0 ? "—" : `${passRate}%`}
+        </span>
       </span>
 
       <span className="block">
@@ -255,7 +256,6 @@ const ModuleCardInner: React.FC<ModuleCardProps> = ({
           passRate={passRate}
           failPct={failPct}
           pendingPct={pendingPct}
-          passLabelColor={passLabelColor}
           total={total}
           pass={pass}
           fail={fail}

@@ -100,48 +100,6 @@ const StatPill: React.FC<StatPillProps> = ({ icon, count, color, title }) => (
   </span>
 );
 
-// ─── ProgressBar ─────────────────────────────────────────────────────────────
-interface ProgressBarProps {
-  passRate:    number;
-  failPct:     number;
-  pendingPct:  number;
-  displayRate: number;
-  total:       number;
-}
-
-const ProgressBar: React.FC<ProgressBarProps> = ({
-  passRate, failPct, pendingPct, displayRate, total,
-}) => {
-  const rateLabelColor =
-    passRate === 100 ? "var(--color-pass)" :
-    failPct  === 100 ? "var(--color-fail)" :
-    "var(--text-muted)";
-
-  return (
-    <div className="flex items-center gap-2">
-      <span className="sr-only">
-        {total === 0
-          ? "No steps recorded."
-          : `Pass rate ${displayRate}%.`}
-      </span>
-      <div className="flex-1">
-        <SpringBar
-          passRate={passRate}
-          failPct={failPct}
-          pendingPct={pendingPct}
-          total={total}
-        />
-      </div>
-      <span
-        className="text-xs font-bold tabular-nums shrink-0 w-8 text-right"
-        style={{ color: rateLabelColor }}
-      >
-        {total > 0 ? `${displayRate}%` : "—"}
-      </span>
-    </div>
-  );
-};
-
 // ─── Per-card error boundary ──────────────────────────────────────────────────
 class CardErrorBoundary extends React.Component<
   { children: React.ReactNode; name: string },
@@ -202,6 +160,12 @@ const TestCardInner: React.FC<TestCardProps> = ({
   const displayPending = useCountUp(pending,  400);
   const displayTotal   = useCountUp(total,    400);
   const displayRate    = useCountUp(passRate, 400);
+
+  const passLabelColor =
+    total === 0      ? "var(--text-muted)" :
+    passRate === 100 ? "var(--color-pass)" :
+    failPct  === 100 ? "var(--color-fail)" :
+                       "var(--text-muted)";
 
   const cardStyle: React.CSSProperties = isMyLock
     ? {
@@ -269,7 +233,7 @@ const TestCardInner: React.FC<TestCardProps> = ({
       )}
 
       {/* ── Header row: meta + buttons ── */}
-      <div className="flex items-start justify-between gap-2">
+      <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2 flex-wrap min-w-0">
           <span
             className="font-mono text-xs font-bold shrink-0"
@@ -360,20 +324,29 @@ const TestCardInner: React.FC<TestCardProps> = ({
         {mt.test?.name ?? mt.tests_name ?? "Unnamed Test"}
       </h3>
 
-      {/* Stat row */}
-      <div className="flex items-center gap-3 flex-wrap">
-        <StatPill icon={<Check   size={14} strokeWidth={2.5} color="var(--color-pass)"    />} count={displayPass}    color="var(--color-pass)"    title={`${displayPass} passed`}       />
-        <StatPill icon={<X       size={14} strokeWidth={2.5} color="var(--color-fail)"    />} count={displayFail}    color="var(--color-fail)"    title={`${displayFail} failed`}        />
-        <StatPill icon={<Clock   size={14} strokeWidth={2}   color="var(--color-pending)" />} count={displayPending} color="var(--color-pending)" title={`${displayPending} pending`}    />
-        <StatPill icon={<Layers  size={14} strokeWidth={2}   color="var(--color-brand)"   />} count={displayTotal}   color="var(--color-brand)"   title={`${displayTotal} total steps`}  />
+      {/* Stat row + percentage inline, right-aligned */}
+      <div className="flex items-center gap-3 flex-wrap justify-between">
+        <span className="flex items-center gap-3 flex-wrap">
+          <StatPill icon={<Check   size={14} strokeWidth={2.5} color="var(--color-pass)"    />} count={displayPass}    color="var(--color-pass)"    title={`${displayPass} passed`}       />
+          <StatPill icon={<X       size={14} strokeWidth={2.5} color="var(--color-fail)"    />} count={displayFail}    color="var(--color-fail)"    title={`${displayFail} failed`}        />
+          <StatPill icon={<Clock   size={14} strokeWidth={2}   color="var(--color-pending)" />} count={displayPending} color="var(--color-pending)" title={`${displayPending} pending`}    />
+          <StatPill icon={<Layers  size={14} strokeWidth={2}   color="var(--color-brand)"   />} count={displayTotal}   color="var(--color-brand)"   title={`${displayTotal} total steps`}  />
+        </span>
+
+        <span
+          className="text-xs font-bold tabular-nums shrink-0 w-8 text-right"
+          style={{ color: passLabelColor }}
+          aria-label={`Pass rate ${displayRate}%`}
+        >
+          {total > 0 ? `${displayRate}%` : "—"}
+        </span>
       </div>
 
-      {/* Progress */}
-      <ProgressBar
+      {/* Full-width progress bar */}
+      <SpringBar
         passRate={passRate}
         failPct={failPct}
         pendingPct={pendingPct}
-        displayRate={displayRate}
         total={total}
       />
     </div>
