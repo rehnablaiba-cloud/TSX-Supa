@@ -14,11 +14,14 @@ import {
   type BrandShade,
   type GlassConfig,
   type StoredTheme,
+  type FontConfig,
+  type FontFamilyKey,
   loadStoredTheme,
   saveStoredTheme,
   applyStoredTheme,
   resetTheme,
   GLASS_DEFAULTS,
+  FONT_DEFAULTS,
   tokens as defaultTokens,
   palette as defaultPalette,
 } from "../theme";
@@ -45,6 +48,10 @@ interface ThemeContextValue {
 
   glassConfig: GlassConfig;
   setGlassConfig: (config: GlassConfig) => void;
+
+  fontConfig: FontConfig;
+  setFontFamily: (key: FontFamilyKey, value: string) => void;
+  setFontConfig: (config: FontConfig) => void;
 
   reapplyTheme: () => void;
   resetAll: () => void;
@@ -92,6 +99,10 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({
     normalizeGlassConfig(stored?.glass)
   );
 
+  const [fontConfig, setFontConfigState] = useState<FontConfig>(
+    stored?.fontConfig ?? { ...FONT_DEFAULTS }
+  );
+
   const [isReady, setIsReady] = useState(false);
 
   const currentTheme = useMemo<StoredTheme>(
@@ -104,8 +115,9 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({
       statusColors,
       glass: glassConfig,
       overrides: customTokens,
+      fontConfig,
     }),
-    [mode, brandPalette, statusColors, glassConfig, customTokens]
+    [mode, brandPalette, statusColors, glassConfig, customTokens, fontConfig]
   );
 
   useEffect(() => {
@@ -174,6 +186,20 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({
     setGlassConfigState(normalizeGlassConfig(config));
   }, []);
 
+  const setFontFamily = useCallback((key: FontFamilyKey, value: string) => {
+    setFontConfigState((prev) => ({
+      ...prev,
+      families: {
+        ...prev.families,
+        [key]: value,
+      },
+    }));
+  }, []);
+
+  const setFontConfig = useCallback((config: FontConfig) => {
+    setFontConfigState(config);
+  }, []);
+
   const reapplyTheme = useCallback(() => {
     applyStoredTheme(currentTheme);
   }, [currentTheme]);
@@ -184,6 +210,7 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({
     setBrandPaletteState(null);
     setStatusColorsState(buildDefaultStatusColors());
     setGlassConfigState({ ...GLASS_DEFAULTS });
+    setFontConfigState({ ...FONT_DEFAULTS });
     resetTheme();
   }, []);
 
@@ -204,6 +231,9 @@ export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({
         setStatusColor,
         glassConfig,
         setGlassConfig,
+        fontConfig,
+        setFontFamily,
+        setFontConfig,
         reapplyTheme,
         resetAll,
       }}

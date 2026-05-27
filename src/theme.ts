@@ -86,6 +86,27 @@ export const BRAND_SHADES: BrandShade[] = [
 
 export const brandShadeVar = (shade: BrandShade) => `--brand-${shade}`;
 
+// ── Font system ──────────────────────────────────────────────────────────────
+export type FontFamilyKey = "sans" | "mono" | "display";
+
+export interface FontConfig {
+  families: Record<FontFamilyKey, string>;
+}
+
+export const FONT_DEFAULTS: FontConfig = {
+  families: {
+    sans: "'Inter', system-ui, -apple-system, sans-serif",
+    mono: "'JetBrains Mono', ui-monospace, monospace",
+    display: "'Inter', system-ui, sans-serif",
+  },
+};
+
+export const fontCssVarMap: Record<FontFamilyKey, string> = {
+  sans: "--font-family-sans",
+  mono: "--font-family-mono",
+  display: "--font-family-display",
+};
+
 // ── Default palette ──────────────────────────────────────────────────────────
 export const palette = {
   brand: {
@@ -197,6 +218,7 @@ const LS_STATUS = "themeEditorStatusColors";
 const LS_BASE = "themeEditorBaseColor";
 const LS_GLASS = "themeEditorGlass";
 const LS_OVERRIDES = "themeEditorOverrides";
+const LS_FONT = "themeEditorFontConfig";
 
 // ── helpers ──────────────────────────────────────────────────────────────────
 function safeParse<T>(raw: string | null): T | undefined {
@@ -286,6 +308,17 @@ export function applyGlassCssVars(glass?: Partial<GlassConfig>) {
   s.setProperty("--backdrop-dim-opacity", `${g.backdropDimOpacity}%`);
 }
 
+// ── applyFontCssVars() ───────────────────────────────────────────────────────
+export function applyFontCssVars(config?: FontConfig) {
+  const families = config?.families ?? FONT_DEFAULTS.families;
+  const s = document.documentElement.style;
+  (Object.entries(fontCssVarMap) as [FontFamilyKey, string][]).forEach(
+    ([key, varName]) => {
+      s.setProperty(varName, families[key]);
+    }
+  );
+}
+
 // ── Stored theme model ───────────────────────────────────────────────────────
 export interface StoredTheme {
   mode: AppTheme;
@@ -293,6 +326,7 @@ export interface StoredTheme {
   statusColors?: Record<string, string>;
   glass?: Partial<GlassConfig>;
   overrides?: Record<AppTheme, Partial<TokenMap>>;
+  fontConfig?: FontConfig;
 }
 
 // ── loadStoredTheme() ────────────────────────────────────────────────────────
@@ -318,12 +352,15 @@ export function loadStoredTheme(): StoredTheme | null {
       localStorage.getItem(LS_OVERRIDES)
     );
 
+    const fontConfig = safeParse<FontConfig>(localStorage.getItem(LS_FONT));
+
     return {
       mode,
       brandPalette,
       statusColors,
       glass,
       overrides,
+      fontConfig,
     };
   } catch {
     return null;
@@ -354,6 +391,11 @@ export function saveStoredTheme(theme: StoredTheme): void {
     LS_OVERRIDES,
     hasOverrides(theme.overrides) ? JSON.stringify(theme.overrides) : undefined
   );
+
+  setOrRemove(
+    LS_FONT,
+    theme.fontConfig ? JSON.stringify(theme.fontConfig) : undefined
+  );
 }
 
 // ── applyStoredTheme() ───────────────────────────────────────────────────────
@@ -375,6 +417,7 @@ export function applyStoredTheme(theme?: StoredTheme): void {
   }
 
   applyGlassCssVars(glass);
+  applyFontCssVars(t.fontConfig);
 
   if (t.overrides) {
     const modeOverrides = t.overrides[t.mode] ?? {};
@@ -421,6 +464,7 @@ export function resetTheme(): void {
     LS_BASE,
     LS_GLASS,
     LS_OVERRIDES,
+    LS_FONT,
   ].forEach((key) => localStorage.removeItem(key));
 
   applyStoredTheme({ mode: "light" });

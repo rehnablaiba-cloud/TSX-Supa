@@ -37,6 +37,10 @@
   --color-log-info: var(--log-level-info, #3b82f6);
   --color-log-warn: var(--log-level-warn, #f59e0b);
   --color-log-error: var(--log-level-error, #ef4444);
+
+  --font-sans: var(--font-family-sans);
+  --font-mono: var(--font-family-mono);
+  --font-display: var(--font-family-display);
 }
 
 /*
@@ -363,6 +367,11 @@
     --log-level-warn: var(--color-warn);
     --log-level-error: var(--color-fail);
 
+    /* Font families — overridden by applyFontCssVars() */
+    --font-family-sans: 'Inter', system-ui, -apple-system, sans-serif;
+    --font-family-mono: 'JetBrains Mono', ui-monospace, monospace;
+    --font-family-display: 'Inter', system-ui, sans-serif;
+
     /*
      * ── Glass effect vars ────────────────────────────────────────────────
      *  Written at runtime by applyGlassCssVars() in src/theme.ts.
@@ -407,6 +416,16 @@
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
     transition: background-color 0.35s ease, color 0.35s ease;
+  }
+
+  /* Headings automatically use the display font */
+  h1, h2, h3, h4, h5, h6 {
+    font-family: var(--font-family-display);
+  }
+
+  /* Code and preformatted text automatically use mono */
+  code, kbd, pre, samp {
+    font-family: var(--font-family-mono);
   }
 
   /* Scrollbar theming */

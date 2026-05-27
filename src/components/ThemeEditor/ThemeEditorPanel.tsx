@@ -18,11 +18,13 @@ import {
   type TokenKey,
   type BrandShade,
   type GlassConfig,
+  type FontConfig,
   BRAND_SHADES,
   GLASS_DEFAULTS,
+  FONT_DEFAULTS,
 } from "../../theme";
 
-type Tab = "brand" | "light" | "dark" | "glass";
+type Tab = "brand" | "light" | "dark" | "glass" | "type";
 type StatusKey = "pass" | "fail" | "pend" | "warn";
 
 const LS_BASE = "themeEditorBaseColor";
@@ -63,6 +65,17 @@ const PRESETS = [
   { name: "Emerald", color: "#10b981" },
   { name: "Teal", color: "#14b8a6" },
   { name: "Slate", color: "#64748b" },
+] as const;
+
+const FONT_PRESETS = [
+  { name: "Inter", stack: "'Inter', system-ui, -apple-system, sans-serif" },
+  { name: "Geist", stack: "'Geist', 'Inter', system-ui, sans-serif" },
+  { name: "SF Pro", stack: "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" },
+  { name: "System", stack: "system-ui, sans-serif" },
+  { name: "Serif", stack: "Georgia, 'Times New Roman', serif" },
+  { name: "JetBrains Mono", stack: "'JetBrains Mono', ui-monospace, monospace" },
+  { name: "Fira Code", stack: "'Fira Code', ui-monospace, monospace" },
+  { name: "Playfair", stack: "'Playfair Display', Georgia, serif" },
 ] as const;
 
 const KEY_TOKENS: { key: TokenKey; label: string }[] = [
@@ -746,6 +759,88 @@ const GlassTab: React.FC = () => {
   );
 };
 
+const TypeTab: React.FC = () => {
+  const { fontConfig, setFontFamily, setFontConfig } = useTheme();
+
+  const resetFonts = () => setFontConfig({ ...FONT_DEFAULTS });
+
+  return (
+    <div className="flex flex-col gap-5 pb-6">
+      <Section
+        title="Font families"
+        subtitle="Sans for body/UI, Mono for code, Display for headings."
+        action={
+          <button
+            onClick={resetFonts}
+            className="text-[10px] text-t-muted hover:text-fail"
+          >
+            Reset
+          </button>
+        }
+      >
+        {([
+          { key: "sans" as const, label: "Sans Serif", hint: "Body text & UI" },
+          { key: "mono" as const, label: "Monospace", hint: "Code & data" },
+          { key: "display" as const, label: "Display", hint: "Headings & hero text" },
+        ]).map(({ key, label, hint }) => (
+          <div key={key} className="py-2.5">
+            <div className="flex items-center justify-between mb-2">
+              <div>
+                <p className="text-xs text-t-primary">{label}</p>
+                <p className="text-[10px] text-t-muted">{hint}</p>
+              </div>
+            </div>
+
+            <input
+              type="text"
+              value={fontConfig.families[key]}
+              onChange={(e) => setFontFamily(key, e.target.value)}
+              className="input text-xs mb-2"
+              placeholder="e.g. 'Inter', system-ui, sans-serif"
+            />
+
+            <div className="flex flex-wrap gap-1.5">
+              {FONT_PRESETS.map((preset) => {
+                const active = fontConfig.families[key] === preset.stack;
+                return (
+                  <button
+                    key={preset.name}
+                    onClick={() => setFontFamily(key, preset.stack)}
+                    className={`px-2 py-1 rounded-lg text-[10px] font-medium border transition-all ${
+                      active
+                        ? "bg-c-brand/10 border-c-brand text-c-brand"
+                        : "border-(--border-color) text-t-muted hover:text-t-primary"
+                    }`}
+                  >
+                    {preset.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </Section>
+
+      <Section
+        title="Live preview"
+        subtitle="Changes apply instantly across the app."
+      >
+        <div className="bg-bg-card rounded-xl border border-(--border-color) p-4 space-y-3">
+          <p className="font-display text-2xl font-semibold text-t-primary">
+            Display heading preview
+          </p>
+          <p className="font-sans text-sm text-t-secondary">
+            This is body text in the selected sans-serif font. The quick brown fox jumps over the lazy dog.
+          </p>
+          <code className="font-mono text-sm text-c-brand block bg-bg-surface rounded-lg p-2 border border-(--border-color)">
+            const font = "monospace preview";
+          </code>
+        </div>
+      </Section>
+    </div>
+  );
+};
+
 const ThemeEditorPanel: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const { customTokens, resetAll, theme, setTheme } = useTheme();
   const [tab, setTab] = useState<Tab>("brand");
@@ -759,6 +854,7 @@ const ThemeEditorPanel: React.FC<{ onClose: () => void }> = ({ onClose }) => {
     { id: "light", label: "Light", badge: lightCount ? String(lightCount) : undefined },
     { id: "dark", label: "Dark", badge: darkCount ? String(darkCount) : undefined },
     { id: "glass", label: "Glass" },
+    { id: "type", label: "Type" },
   ];
 
   return (
@@ -854,6 +950,7 @@ const ThemeEditorPanel: React.FC<{ onClose: () => void }> = ({ onClose }) => {
         {tab === "light" && <ModeTab mode="light" />}
         {tab === "dark" && <ModeTab mode="dark" />}
         {tab === "glass" && <GlassTab />}
+        {tab === "type" && <TypeTab />}
       </div>
     </ModalShell>
   );

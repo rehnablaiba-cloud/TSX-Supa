@@ -12,8 +12,9 @@
     <title>TestPro</title>
     <link rel="manifest" href="/manifest.json" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap"
       rel="stylesheet"
     />
 
@@ -38,7 +39,7 @@
         const light = {
           "--bg-base": "#f8fafc",
           "--bg-surface": "#ffffff",
-          "--bg-card": "#ffffff",
+          "--bg-card": "#f1f5f9",
           "--bg-nav": "rgba(255,255,255,0.85)",
           "--border-color": "rgba(0,0,0,0.08)",
           "--text-primary": "#0f172a",
@@ -121,6 +122,12 @@
           "--backdrop-dim-opacity": "55%",
         };
 
+        const fontDefaults = {
+          "--font-family-sans": "'Inter', system-ui, -apple-system, sans-serif",
+          "--font-family-mono": "'JetBrains Mono', ui-monospace, monospace",
+          "--font-family-display": "'Inter', system-ui, sans-serif",
+        };
+
         const tokens = mode === "dark" ? dark : light;
 
         const applyObject = (obj) => {
@@ -132,6 +139,7 @@
         applyObject(tokens);
         applyObject(brandDefaults);
         applyObject(glassDefaults);
+        applyObject(fontDefaults);
 
         try {
           const storedBrand = JSON.parse(
@@ -152,7 +160,6 @@
             for (const [key, value] of Object.entries(storedStatus)) {
               if (value) {
                 root.style.setProperty(`--color-${key}`, value);
-                // Mirror "pend" → "pending" so components using either token name work
                 if (key === "pend") {
                   root.style.setProperty("--color-pending", value);
                 }
@@ -227,6 +234,17 @@
         } catch {}
 
         try {
+          const storedFont = JSON.parse(
+            localStorage.getItem("themeEditorFontConfig") || "null"
+          );
+          if (storedFont?.families && typeof storedFont.families === "object") {
+            for (const [key, value] of Object.entries(storedFont.families)) {
+              if (value) root.style.setProperty(`--font-family-${key}`, value);
+            }
+          }
+        } catch {}
+
+        try {
           const overrides = JSON.parse(
             localStorage.getItem("themeEditorOverrides") || "null"
           );
@@ -262,7 +280,6 @@
               const cssVar = cssVarMap[key];
               if (cssVar && value) {
                 root.style.setProperty(cssVar, value);
-                // Also mirror pend → pending in overrides
                 if (key === "colorPend") {
                   root.style.setProperty("--color-pending", value);
                 }
@@ -288,7 +305,7 @@
       }
 
       body {
-        font-family: "Inter", system-ui, sans-serif;
+        font-family: var(--font-family-sans, 'Inter', system-ui, sans-serif);
         margin: 0;
         background-color: var(--bg-base);
         color: var(--text-primary);
