@@ -7,9 +7,14 @@ import {
   Eye,
   ChevronRight,
   RotateCcw,
+  Check,
+  X,
+  Clock,
+  Layers,
 } from "lucide-react";
 import { useCountUp } from "../../hooks/useCountUp";
 import type { ActiveRevision, LockRow, ModuleTestRow } from "../../lib/hooks";
+
 // ─── Shimmer style (injected once) ───────────────────────────────────────────
 const CARD_STYLE = `
 @keyframes neonPulse {
@@ -35,7 +40,7 @@ function injectStyle() {
   document.head.appendChild(el);
 }
 
-// ─── SegmentedBar ─────────────────────────────────────────────────────────────
+// ─── SpringBar ────────────────────────────────────────────────────────────────
 interface BarProps {
   passRate:   number;
   failPct:    number;
@@ -52,43 +57,81 @@ const SpringBar: React.FC<BarProps> = ({ passRate, failPct, pendingPct, total })
       />
     );
   }
-
   return (
     <div
       className="h-1.5 w-full rounded-full overflow-hidden flex"
       style={{ background: "var(--bg-surface)" }}
     >
       {passRate > 0 && (
-        <div
-          className="h-full"
-          style={{
-            width:      `${passRate}%`,
-            background: "var(--color-pass)",
-            transition: "width 0.45s cubic-bezier(0.34, 1.56, 0.64, 1)",
-          }}
-        />
+        <div className="h-full" style={{ width: `${passRate}%`, background: "var(--color-pass)", transition: "width 0.45s cubic-bezier(0.34, 1.56, 0.64, 1)" }} />
       )}
       {failPct > 0 && (
-        <div
-          className="h-full"
-          style={{
-            width:      `${failPct}%`,
-            background: "var(--color-fail)",
-            transition: "width 0.45s cubic-bezier(0.34, 1.56, 0.64, 1)",
-          }}
-        />
+        <div className="h-full" style={{ width: `${failPct}%`, background: "var(--color-fail)", transition: "width 0.45s cubic-bezier(0.34, 1.56, 0.64, 1)" }} />
       )}
       {pendingPct > 0 && (
-        <div
-          className="h-full"
-          style={{
-            width:      `${pendingPct}%`,
-            background: "var(--color-pend)",
-            opacity:    0.3,
-            transition: "width 0.45s cubic-bezier(0.34, 1.56, 0.64, 1)",
-          }}
-        />
+        <div className="h-full" style={{ width: `${pendingPct}%`, background: "var(--color-pend)", opacity: 0.3, transition: "width 0.45s cubic-bezier(0.34, 1.56, 0.64, 1)" }} />
       )}
+    </div>
+  );
+};
+
+// ─── StatPill — inline icon + number, matches ModuleCard exactly ──────────────
+interface StatPillProps {
+  icon:  React.ReactNode;
+  count: number;
+  color: string;
+  title: string;
+}
+
+const StatPill: React.FC<StatPillProps> = ({ icon, count, color, title }) => (
+  <span
+    className="inline-flex items-center gap-0.5 shrink-0"
+    title={title}
+    style={{ color }}
+  >
+    <span className="flex items-center leading-none">{icon}</span>
+    <span className="tabular-nums font-semibold leading-none text-[11px]">
+      {count > 9999 ? "9999+" : count}
+    </span>
+  </span>
+);
+
+// ─── ProgressBar — bar + % inline, no separate label row ─────────────────────
+// Mirrors ModuleCard's SegmentedBar layout: single flex row, bar takes flex-1,
+// % pinned to the right. "Progress" label dropped — the bar is self-evident.
+interface ProgressBarProps {
+  passRate:    number;
+  failPct:     number;
+  pendingPct:  number;
+  displayRate: number;
+  total:       number;
+}
+
+const ProgressBar: React.FC<ProgressBarProps> = ({
+  passRate, failPct, pendingPct, displayRate, total,
+}) => {
+  const rateLabelColor =
+    passRate === 100 ? "var(--color-pass)" :
+    failPct  === 100 ? "var(--color-fail)" :
+    "var(--text-muted)";
+
+  return (
+    <div className="flex items-center gap-1.5">
+      <div className="flex-1">
+        <SpringBar
+          passRate={passRate}
+          failPct={failPct}
+          pendingPct={pendingPct}
+          total={total}
+        />
+      </div>
+      {/* % anchored inline — same position as ModuleCard's SegmentedBar */}
+      <span
+        className="text-[10px] font-bold tabular-nums shrink-0 w-7 text-right"
+        style={{ color: rateLabelColor }}
+      >
+        {total > 0 ? `${displayRate}%` : "—"}
+      </span>
     </div>
   );
 };
@@ -232,9 +275,9 @@ const TestCardInner: React.FC<TestCardProps> = ({
             <span
               className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded shrink-0"
               style={{
-                color:       "var(--color-warn)",
-                background:  "color-mix(in srgb, var(--color-warn) 10%, transparent)",
-                border:      "1px solid color-mix(in srgb, var(--color-warn) 35%, transparent)",
+                color:      "var(--color-warn)",
+                background: "color-mix(in srgb, var(--color-warn) 10%, transparent)",
+                border:     "1px solid color-mix(in srgb, var(--color-warn) 35%, transparent)",
               }}
             >
               {activeRev.revision}
@@ -286,12 +329,8 @@ const TestCardInner: React.FC<TestCardProps> = ({
                 background: "var(--color-my-lock)",
                 boxShadow:  "0 0 14px 3px rgba(var(--neon-cyan), 0.40)",
               }}
-              onMouseEnter={(e) => {
-                e.currentTarget.style.boxShadow = "0 0 20px 5px rgba(var(--neon-cyan), 0.55)";
-              }}
-              onMouseLeave={(e) => {
-                e.currentTarget.style.boxShadow = "0 0 14px 3px rgba(var(--neon-cyan), 0.40)";
-              }}
+              onMouseEnter={(e) => { e.currentTarget.style.boxShadow = "0 0 20px 5px rgba(var(--neon-cyan), 0.55)"; }}
+              onMouseLeave={(e) => { e.currentTarget.style.boxShadow = "0 0 14px 3px rgba(var(--neon-cyan), 0.40)"; }}
             >
               <RotateCcw size={12} />
               Resume
@@ -309,54 +348,26 @@ const TestCardInner: React.FC<TestCardProps> = ({
         </div>
       </div>
 
-      {/* Stat badges */}
-      <div className="flex items-center gap-3 flex-wrap text-xs">
-        <span className="flex items-center gap-1 font-semibold bg-bg-card border border-(--border-color) text-t-primary rounded-full px-2.5 py-0.5">
-          <span className="w-1.5 h-1.5 rounded-full inline-block" style={{ background: "var(--text-muted)" }} />
-          {displayTotal} Total
-        </span>
-        <span className="badge-pass">
-          <span className="w-1.5 h-1.5 rounded-full inline-block mr-1" style={{ background: "var(--color-pass)" }} />
-          {displayPass} Pass
-        </span>
-        <span className="badge-fail">
-          <span className="w-1.5 h-1.5 rounded-full inline-block mr-1" style={{ background: "var(--color-fail)" }} />
-          {displayFail} Fail
-        </span>
-        <span className="flex items-center gap-1 font-semibold text-t-muted bg-bg-card border border-(--border-color) rounded-full px-2.5 py-0.5">
-          <span className="w-1.5 h-1.5 rounded-full inline-block" style={{ background: "var(--text-muted)" }} />
-          {displayPending} Pending
-        </span>
+      {/* Stat row — icon beside its number, coloured */}
+      <div className="flex items-center gap-3.5">
+        <StatPill icon={<Check   size={12} strokeWidth={2.5} />} count={displayPass}    color="var(--color-pass)"    title={`${displayPass} passed`}       />
+        <StatPill icon={<X       size={12} strokeWidth={2.5} />} count={displayFail}    color="var(--color-fail)"    title={`${displayFail} failed`}        />
+        <StatPill icon={<Clock   size={12} strokeWidth={2}   />} count={displayPending} color="var(--color-pending)" title={`${displayPending} pending`}    />
+        <StatPill icon={<Layers  size={12} strokeWidth={2}   />} count={displayTotal}   color="var(--color-brand)"   title={`${displayTotal} total steps`}  />
       </div>
 
-      {/* Progress bar */}
-      <div>
-        <div className="flex justify-between text-xs text-t-muted mb-1">
-          <span>Progress</span>
-          <span
-            className="font-semibold tabular-nums"
-            style={{
-              color:
-                passRate === 100 ? "var(--color-pass)" :
-                failPct  === 100 ? "var(--color-fail)" :
-                undefined,
-            }}
-          >
-            {total > 0 ? `${displayRate}%` : "—"}
-          </span>
-        </div>
-        <SpringBar
-          passRate={passRate}
-          failPct={failPct}
-          pendingPct={pendingPct}
-          total={total}
-        />
-      </div>
+      {/* Progress — bar + % on one row, no separate label row */}
+      <ProgressBar
+        passRate={passRate}
+        failPct={failPct}
+        pendingPct={pendingPct}
+        displayRate={displayRate}
+        total={total}
+      />
     </div>
   );
 };
 
-// Wrap with per-card error boundary
 const TestCard: React.FC<TestCardProps> = (props) => (
   <CardErrorBoundary name={props.mt.test?.name ?? props.mt.tests_name ?? "Test"}>
     <TestCardInner {...props} />
