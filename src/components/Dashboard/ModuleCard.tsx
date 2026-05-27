@@ -1,6 +1,6 @@
 // src/components/Dashboard/ModuleCard.tsx
 import React from "react";
-import { Lock } from "lucide-react";
+import { Lock, FlaskConical, Check, X, Clock, Layers } from "lucide-react";
 import type { DashboardModuleSummary } from "../../lib/hooks";
 
 interface ModuleCardProps {
@@ -23,9 +23,10 @@ const SegmentedBar: React.FC<SegmentedBarProps> = ({ passRate, failPct, pendingP
     style={{ background: "var(--bg-surface)" }}
   >
     {([
-      { pct: passRate,   color: "var(--color-pass)" },
-      { pct: failPct,    color: "var(--color-fail)" },
-      { pct: pendingPct, color: "var(--text-muted)" },
+      { pct: passRate,   color: "var(--color-pass)"    },
+      { pct: failPct,    color: "var(--color-fail)"    },
+      // Fix 1: was var(--text-muted) — use semantic data colour token
+      { pct: pendingPct, color: "var(--color-pending)" },
     ]).map((seg, i) =>
       seg.pct > 0 ? (
         <div
@@ -42,33 +43,44 @@ const SegmentedBar: React.FC<SegmentedBarProps> = ({ passRate, failPct, pendingP
   </div>
 );
 
-// ─── Lock badge — icon + number superscript ───────────────────────────────────
-interface LockBadgeProps {
-  count: number;
-  color: string;
-  title: string;
+// ─── IconBadge — unified icon + superscript count ─────────────────────────────
+// Replaces both LockBadge and the text stat pills.
+// Fix 2: merged to eliminate the text-[8px] / fontSize:"7px" conflict in the
+//        old LockBadge, and the var(--bg-surface) used as foreground text colour.
+interface IconBadgeProps {
+  icon:   React.ReactNode;
+  count:  number;
+  color:  string;  // applied to both the icon foreground and badge background
+  title:  string;
+  small?: boolean; // true → header-area size (matches old LockBadge); false → stat-row size
 }
 
-const LockBadge: React.FC<LockBadgeProps> = ({ count, color, title }) => (
+const IconBadge: React.FC<IconBadgeProps> = ({ icon, count, color, title, small = false }) => (
   <span
-    className="relative inline-flex items-center justify-center w-5 h-5"
+    className="relative inline-flex items-center justify-center shrink-0"
+    style={{ width: small ? "20px" : "28px", height: small ? "20px" : "28px" }}
     title={title}
   >
-    <Lock size={11} style={{ color }} strokeWidth={2.5} />
+    <span style={{ color }}>{icon}</span>
     <span
-      className="absolute -top-1 -right-1 w-[13px] h-[13px] rounded-full
-        text-[8px] font-black flex items-center justify-center leading-none"
+      className="absolute -top-1.5 -right-1.5 rounded-full font-black
+        flex items-center justify-center leading-none"
       style={{
-        background:  color,
-        color:       "var(--bg-surface)",
-        boxShadow:   "0 0 0 1px var(--bg-card)",
-        fontSize:    "7px",
+        minWidth:  small ? "13px" : "16px",
+        height:    small ? "13px" : "16px",
+        fontSize:  small ? "7px"  : "8px",
+        padding:   "0 2px",
+        background: color,
+        // Fix 3: was var(--bg-surface) — background token used as text colour
+        color:      "var(--text-on-brand)",
+        boxShadow:  "0 0 0 1.5px var(--bg-card)",
       }}
     >
-      {count}
+      {count > 999 ? "999+" : count}
     </span>
   </span>
 );
+
 // ─── Per-card error boundary ──────────────────────────────────────────────────
 interface CardEBProps { children: React.ReactNode; name: string; }
 interface CardEBState { hasError: boolean; }
@@ -119,7 +131,7 @@ const ModuleCardInner: React.FC<ModuleCardProps> = ({
       style={cardStyle}
     >
       {/* Header */}
-      <div className="flex items-start gap-3 mb-3">
+      <div className="flex items-start gap-3 mb-4">
         <span
           className="w-3 h-3 rounded-full mt-1.5 shrink-0"
           style={{ backgroundColor: "var(--color-brand)" }}
@@ -133,60 +145,69 @@ const ModuleCardInner: React.FC<ModuleCardProps> = ({
           )}
         </div>
 
-        {/* Badges */}
+        {/* Header badges — locks + test count, all icon-based, small variant */}
+        {/* Fix 4: otherLockCount was var(--color-pend) (truncated token) → var(--color-pending) */}
+        {/* Fix 5: indentation was inconsistent on the otherLockCount block   */}
+        {/* Fix 6: test count was a text pill — now an IconBadge like locks   */}
         <div className="flex items-center gap-2.5 shrink-0">
           {myLockCount > 0 && (
-            <LockBadge
+            <IconBadge
+              icon={<Lock size={11} strokeWidth={2.5} />}
               count={myLockCount}
               color="var(--color-my-lock)"
               title={`${myLockCount} locked by you`}
+              small
             />
           )}
-         {otherLockCount > 0 && (
-  <LockBadge
-    count={otherLockCount}
-    color="var(--color-pend)"
-    title={`${otherLockCount} locked by others`}
-  />
-)}
-          <span
-            className="text-[10px] font-bold px-2 py-0.5 rounded-full border whitespace-nowrap tracking-wide"
-            style={{
-              color:       "var(--color-brand)",
-              borderColor: "var(--color-brand)",
-              background:  "color-mix(in srgb, var(--color-brand) 8%, transparent)",
-            }}
-          >
-            {test_count} {test_count === 1 ? "Test" : "Tests"}
-          </span>
+          {otherLockCount > 0 && (
+            <IconBadge
+              icon={<Lock size={11} strokeWidth={2.5} />}
+              count={otherLockCount}
+              color="var(--color-pending)"
+              title={`${otherLockCount} locked by others`}
+              small
+            />
+          )}
+          <IconBadge
+            icon={<FlaskConical size={11} strokeWidth={2} />}
+            count={test_count}
+            color="var(--color-brand)"
+            title={`${test_count} ${test_count === 1 ? "Test" : "Tests"}`}
+            small
+          />
         </div>
       </div>
 
-      {/* Pass / Fail / Pending / Total badges */}
-      <div className="flex flex-wrap gap-2 mb-3">
-        <span className="badge-pass">
-          <span className="w-1.5 h-1.5 rounded-full bg-pass inline-block mr-1" />
-          {pass} Pass
-        </span>
-        <span className="badge-fail">
-          <span className="w-1.5 h-1.5 rounded-full bg-fail inline-block mr-1" />
-          {fail} Fail
-        </span>
-        <span className="flex items-center gap-1 text-xs font-semibold text-t-muted bg-bg-card border border-(--border-color) rounded-full px-2.5 py-0.5">
-          <span className="w-1.5 h-1.5 rounded-full bg-(--text-muted) inline-block" />
-          {pending} Pending
-        </span>
-        <span
-          className="flex items-center gap-1 text-xs font-semibold rounded-full px-2.5 py-0.5 borrder"
-          style={{
-            color:       "var(--text-primary)",
-            borderColor: "var(--border-color)",
-            background:  "var(--bg-surface)",
-          }}
-        >
-          <span className="w-1.5 h-1.5 rounded-full inline-block" style={{ background: "var(--color-brand)" }} />
-          {total} Total
-        </span>
+      {/* Step count stat row — icon-based with superscript, standard variant  */}
+      {/* Fix 7: replaces the old mix of badge-pass/badge-fail CSS classes,    */}
+      {/*        raw Tailwind pills, and inline styles — all now use IconBadge  */}
+      {/* Fix 8: typo "borrder" on Total badge is gone with this replacement   */}
+      {/* Fix 9: pending dot was bg-(--text-muted) — now var(--color-pending)  */}
+      <div className="flex items-center gap-5 mb-4">
+        <IconBadge
+          icon={<Check size={13} strokeWidth={2.5} />}
+          count={pass}
+          color="var(--color-pass)"
+          title={`${pass} passed`}
+        />
+        <IconBadge
+          icon={<X size={13} strokeWidth={2.5} />}
+          count={fail}
+          color="var(--color-fail)"
+          title={`${fail} failed`}
+        />
+        <IconBadge
+          icon={<Clock size={13} strokeWidth={2} />}
+          count={pending}
+          color="var(--color-pending)"
+          title={`${pending} pending`}
+        />
+        <IconBadge
+          icon={<Layers size={13} strokeWidth={2} />}
+          count={total}
+          color="var(--color-brand)"
+          title={`${total} total steps`}
+        />
       </div>
 
       {/* Progress bar */}
