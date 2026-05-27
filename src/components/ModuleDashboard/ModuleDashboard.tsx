@@ -1,7 +1,6 @@
 // src/components/ModuleDashboard/ModuleDashboard.tsx
 import React, {
   useEffect,
-  useLayoutEffect,
   useState,
   useMemo,
   useCallback,
@@ -14,11 +13,22 @@ import ExportModal from "../UI/ExportModal";
 import TestCard from "./TestCard";
 import { useAuth } from "../../context/AuthContext";
 import { useTheme } from "../../context/ThemeContext";
-import { FileSpreadsheet, FileText, RefreshCw, Upload } from "lucide-react";
+import {
+  FileSpreadsheet,
+  FileText,
+  RefreshCw,
+  Upload,
+  Check,
+  X,
+  Clock,
+  Layers,
+  Percent,
+} from "lucide-react";
 import {
   exportModuleDashboardCSV,
   exportModuleDashboardPDF,
 } from "../../utils/export";
+import { getChartTheme } from "../../utils/chartTheme";
 import {
   RBarChart,
   RAreaChart,
@@ -26,7 +36,7 @@ import {
   RPieChart,
   RRadarChart,
 } from "./charts";
-import type { ChartRow, ChartTheme } from "./charts";
+import type { ChartRow } from "./charts";
 import {
   useModuleData,
   useModuleLocks,
@@ -61,6 +71,31 @@ const StaggerRow: React.FC<{ index: number; children: React.ReactNode }> = ({
   >
     {children}
   </div>
+);
+
+// ─── IconButton — matches Dashboard exactly ───────────────────────────────────
+const ICON_BTN_BASE =
+  "relative flex items-center justify-center p-2 rounded-lg transition " +
+  "bg-bg-card hover:bg-bg-surface border border-(--border-color) text-t-primary " +
+  "disabled:opacity-40 disabled:cursor-not-allowed group";
+
+const IconButton: React.FC<{
+  label:     string;
+  onClick:   () => void;
+  disabled?: boolean;
+  children:  React.ReactNode;
+}> = ({ label, onClick, disabled, children }) => (
+  <button onClick={onClick} disabled={disabled} className={ICON_BTN_BASE}>
+    {children}
+    <span
+      className="pointer-events-none absolute top-full left-1/2 -translate-x-1/2 mt-2
+        px-2 py-1 text-xs font-medium whitespace-nowrap rounded-md z-20
+        bg-bg-card border border-(--border-color) text-t-primary shadow-sm
+        opacity-0 group-hover:opacity-100 transition-opacity duration-150"
+    >
+      {label}
+    </span>
+  </button>
 );
 
 // ─── Chart type ───────────────────────────────────────────────────────────────
@@ -101,32 +136,7 @@ const ModuleDashboard: React.FC<Props> = ({
   const [releaseError, setReleaseError] = useState<string | null>(null);
   const [exporting,    setExporting]    = useState(false);
 
-  const [ct, setCt] = useState<ChartTheme>({
-    panel:       "#ffffff",
-    text:        "#1e293b",
-    muted:       "#94a3b8",
-    grid:        "rgba(0,0,0,0.06)",
-    border:      "rgba(0,0,0,0.10)",
-    tooltipBg:   "#ffffff",
-    tooltipText: "#1e293b",
-    tooltipName: "#64748b",
-  });
-
-  useLayoutEffect(() => {
-    const s      = getComputedStyle(document.documentElement);
-    const get    = (v: string) => s.getPropertyValue(v).trim();
-    const isDark = theme === "dark";
-    setCt({
-      panel:       isDark ? "#0f172a" : "#ffffff",
-      text:        get("--text-primary") || (isDark ? "#f1f5f9" : "#1e293b"),
-      muted:       get("--text-muted")   || (isDark ? "#64748b" : "#94a3b8"),
-      grid:        isDark ? "rgba(255,255,255,0.06)" : "rgba(0,0,0,0.06)",
-      border:      isDark ? "rgba(255,255,255,0.10)" : "rgba(0,0,0,0.10)",
-      tooltipBg:   isDark ? "#1e293b" : "#ffffff",
-      tooltipText: isDark ? "#f1f5f9" : "#1e293b",
-      tooltipName: isDark ? "#94a3b8" : "#64748b",
-    });
-  }, [theme]);
+  const ct = useMemo(() => getChartTheme(theme), [theme]);
 
   // ── Query 1: module tests + counts + revisions ────────────────────────────
   const moduleDataQuery = useModuleData(module_name);
@@ -205,8 +215,6 @@ const ModuleDashboard: React.FC<Props> = ({
   );
 
   // ── Export ────────────────────────────────────────────────────────────────
-  // Pass moduleData directly; refetch stepDetails only so we have step rows.
-  // No FlatData construction — exportUtils consumes the cache types natively.
   const handleExport = useCallback(
     async (format: "csv" | "pdf") => {
       const data = moduleDataQuery.data;
@@ -214,8 +222,8 @@ const ModuleDashboard: React.FC<Props> = ({
 
       setExporting(true);
       try {
-        const result     = await stepDetailsQuery.refetch();
-        const stepDetails = result.data;   // Record<string, TrimmedStepResult[]> | undefined
+        const result      = await stepDetailsQuery.refetch();
+        const stepDetails = result.data;
 
         if (format === "csv") exportModuleDashboardCSV(module_name, data, stepDetails);
         else                  exportModuleDashboardPDF(module_name, data, stepDetails);
@@ -276,15 +284,15 @@ const ModuleDashboard: React.FC<Props> = ({
           {
             label:      exporting ? "Preparing…" : "CSV",
             icon:       <FileSpreadsheet size={16} />,
-            color:      "bg-(--bg-card) border border-(--border-color) text-(--text-primary)",
-            hoverColor: "hover:bg-(--bg-surface) hover:border-(--color-brand)",
+            color:      "bg-bg-card border border-(--border-color) text-t-primary",
+            hoverColor: "hover:bg-bg-surface hover:border-(--color-brand)",
             onConfirm:  () => handleExport("csv"),
           },
           {
             label:      exporting ? "Preparing…" : "PDF",
             icon:       <FileText size={16} />,
-            color:      "bg-(--bg-card) border border-(--border-color) text-(--text-primary)",
-            hoverColor: "hover:bg-(--bg-surface) hover:border-(--color-brand)",
+            color:      "bg-bg-card border border-(--border-color) text-t-primary",
+            hoverColor: "hover:bg-bg-surface hover:border-(--color-brand)",
             onConfirm:  () => handleExport("pdf"),
           },
         ]}
@@ -296,21 +304,21 @@ const ModuleDashboard: React.FC<Props> = ({
         onBack={onBack}
         actions={
           <div className="flex items-center gap-2">
-            <button
+            <IconButton
+              label="Refresh"
               onClick={() => moduleDataQuery.refetch()}
               disabled={moduleDataQuery.isFetching}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-bg-card hover:bg-bg-surface border border-(--border-color) text-t-primary transition disabled:opacity-50"
             >
-              <RefreshCw size={13} className={isRefreshing ? "animate-spin" : ""} />
-              {isRefreshing ? "Refreshing…" : "Refresh"}
-            </button>
+              <RefreshCw size={16} className={isRefreshing ? "animate-spin" : ""} />
+            </IconButton>
             {isAdmin && (
-              <button
+              <IconButton
+                label="Export"
                 onClick={() => setShowExport(true)}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-bg-card hover:bg-bg-surface border border-(--border-color) text-t-primary transition"
+                disabled={module_tests.length === 0}
               >
-                <Upload size={13} /> Export
-              </button>
+                <Upload size={16} />
+              </IconButton>
             )}
           </div>
         }
@@ -332,39 +340,83 @@ const ModuleDashboard: React.FC<Props> = ({
       )}
 
       <div className="p-6 flex flex-col gap-6 pb-24 md:pb-6">
-        {/* Global stat pills */}
-        <div className="flex flex-wrap gap-2">
-          {[
-            { label: "Total",   value: globalStats.total,          className: "bg-bg-card border border-(--border-color) text-t-primary" },
-            { label: "Pass",    value: globalStats.pass,           className: "bg-[color-mix(in_srgb,var(--color-pass)_10%,transparent)] text-[var(--color-pass)] border border-[color-mix(in_srgb,var(--color-pass)_25%,transparent)]" },
-            { label: "Fail",    value: globalStats.fail,           className: "bg-[color-mix(in_srgb,var(--color-fail)_10%,transparent)] text-[var(--color-fail)] border border-[color-mix(in_srgb,var(--color-fail)_25%,transparent)]" },
-            { label: "Pending", value: globalStats.pending,        className: "bg-[color-mix(in_srgb,var(--color-pend)_10%,transparent)] text-[var(--color-pend)] border border-[color-mix(in_srgb,var(--color-pend)_25%,transparent)]" },
-            { label: "Pass %",  value: `${globalStats.passRate}%`, className: "bg-[var(--color-brand-bg)] text-[var(--color-brand)] border border-[color-mix(in_srgb,var(--color-brand)_25%,transparent)]" },
-          ].map((s) => (
+
+        {/* ── Progress Summary ── */}
+        <div className="flex flex-col gap-2">
+          <p className="text-xs font-semibold text-t-muted uppercase tracking-wide">
+            Progress Summary
+          </p>
+          <div className="flex items-center gap-4 flex-wrap">
             <span
-              key={s.label}
-              className={`flex items-center gap-1 text-xs font-bold px-3 py-1 rounded-full ${s.className}`}
+              className="inline-flex items-center gap-0.5 shrink-0"
+              title={`${globalStats.pass} passed`}
+              style={{ color: "var(--color-pass)" }}
             >
-              {s.label}: {s.value}
+              <Check size={14} strokeWidth={2.5} />
+              <span className="tabular-nums font-semibold text-[13px]">{globalStats.pass}</span>
             </span>
-          ))}
+
+            <span
+              className="inline-flex items-center gap-0.5 shrink-0"
+              title={`${globalStats.fail} failed`}
+              style={{ color: "var(--color-fail)" }}
+            >
+              <X size={14} strokeWidth={2.5} />
+              <span className="tabular-nums font-semibold text-[13px]">{globalStats.fail}</span>
+            </span>
+
+            <span
+              className="inline-flex items-center gap-0.5 shrink-0"
+              title={`${globalStats.pending} pending`}
+              style={{ color: "var(--color-pending)" }}
+            >
+              <Clock size={14} strokeWidth={2} />
+              <span className="tabular-nums font-semibold text-[13px]">{globalStats.pending}</span>
+            </span>
+
+            <span
+              className="inline-flex items-center gap-0.5 shrink-0"
+              title={`${globalStats.total} total steps`}
+              style={{ color: "var(--color-brand)" }}
+            >
+              <Layers size={14} strokeWidth={2} />
+              <span className="tabular-nums font-semibold text-[13px]">{globalStats.total}</span>
+            </span>
+
+            {/* Divider — separates raw counts from derived ratio */}
+            <span className="w-px h-4 bg-(--border-color) shrink-0" />
+
+            <span
+              className="inline-flex items-center gap-0.5 shrink-0"
+              title={`${globalStats.passRate}% pass rate`}
+              style={{
+                color: globalStats.passRate === 100 ? "var(--color-pass)"
+                     : globalStats.passRate === 0   ? "var(--color-fail)"
+                     :                                "var(--color-brand)",
+              }}
+            >
+              <Percent size={14} strokeWidth={2.5} />
+              <span className="tabular-nums font-semibold text-[13px]">{globalStats.passRate}</span>
+            </span>
+          </div>
         </div>
 
-        {/* Chart */}
+        {/* ── Chart ── */}
         {module_tests.length > 0 && (
           <div className="card flex flex-col gap-3">
             <div className="flex items-center justify-between flex-wrap gap-2">
               <p className="text-sm font-semibold text-t-primary">Step Results by Test</p>
-              <div className="flex items-center gap-1 bg-bg-base rounded-xl p-1">
+              <div className="flex items-center gap-1 bg-bg-surface rounded-lg p-1 border border-(--border-color)">
                 {CHART_TYPES.map(({ type, label }) => (
                   <button
                     key={type}
                     onClick={() => setChartType(type)}
-                    className={`text-xs font-semibold px-3 py-1 rounded-lg transition-colors ${
+                    className="px-3 py-1 text-xs font-semibold rounded-md transition-all"
+                    style={
                       chartType === type
-                        ? "bg-c-brand text-(--bg-surface)"
-                        : "text-t-muted hover:text-t-primary"
-                    }`}
+                        ? { background: "var(--color-brand)", color: "var(--text-on-brand)" }
+                        : { color: "var(--text-muted)" }
+                    }
                   >
                     {label}
                   </button>
@@ -381,7 +433,7 @@ const ModuleDashboard: React.FC<Props> = ({
           </div>
         )}
 
-        {/* Test cards */}
+        {/* ── Test cards ── */}
         <div className="flex flex-col gap-3">
           {module_tests.length === 0 && (
             <div className="text-center text-t-muted py-12">
@@ -412,6 +464,7 @@ const ModuleDashboard: React.FC<Props> = ({
             );
           })}
         </div>
+
       </div>
     </div>
   );

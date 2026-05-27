@@ -26,7 +26,7 @@ function distributePercentages(pass: number, fail: number, pending: number, tota
   let failPct    = floored[1].floor;
   let pendingPct = floored[2].floor;
 
-  const toDistribute = 100 - (passRate + failPct + pendingPct); // 0, 1 or 2
+  const toDistribute = 100 - (passRate + failPct + pendingPct);
   floored.sort((a, b) => b.rem - a.rem);
 
   for (let i = 0; i < toDistribute; i++) {
@@ -54,14 +54,12 @@ const SegmentedBar: React.FC<SegmentedBarProps> = ({
   passRate, failPct, pendingPct, passLabelColor, total, pass, fail, pending,
 }) => (
   <div className="flex items-center gap-2">
-    {/* Screen-reader summary — pure colour bars are invisible to AT */}
     <span className="sr-only">
       {total === 0
         ? "No steps recorded."
         : `${pass} passed, ${fail} failed, ${pending} pending. Pass rate ${passRate}%.`}
     </span>
 
-    {/* 6 px tall track, no inset shadow that eats the fill */}
     <div
       className="flex-1 h-1.5 rounded-full overflow-hidden flex"
       style={{ backgroundColor: "var(--border-color)" }}
@@ -109,13 +107,12 @@ const StatPill: React.FC<StatPillProps> = ({ icon, count, color, title, small = 
     title={title}
     aria-label={`${title}: ${count}`}
   >
-    {/* Decorative icon hidden from AT; label is on the parent */}
     <span className="flex items-center leading-none" aria-hidden="true">
       {icon}
     </span>
     <span
       className="tabular-nums font-semibold leading-none"
-      style={{ fontSize: small ? "12px" : "14px" }}
+      style={{ fontSize: small ? "12px" : "14px", color }}
     >
       {count > 9999 ? "9999+" : count}
     </span>
@@ -134,7 +131,6 @@ class CardErrorBoundary extends React.Component<CardEBProps, CardEBState> {
   }
 
   componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
-    // TODO: pipe this to your monitoring service (Sentry, Datadog, etc.)
     console.error("ModuleCard render failure:", error, errorInfo);
   }
 
@@ -181,9 +177,6 @@ const ModuleCardInner: React.FC<ModuleCardProps> = ({
         focus-visible:ring-offset-1"
       style={cardStyle}
     >
-      {/* ── Header ──
-          Flattened to spans so a <button> contains only phrasing-like content.
-          Using display utilities (block/flex) keeps the layout identical. */}
       <span className="flex items-start gap-2 mb-2.5 w-full">
         <span
           className="w-2 h-2 rounded-full mt-1.5 shrink-0"
@@ -201,11 +194,10 @@ const ModuleCardInner: React.FC<ModuleCardProps> = ({
           )}
         </span>
 
-        {/* Lock + test count — compact inline pills, can wrap if space is tight */}
         <span className="flex items-center gap-2 shrink-0 flex-wrap justify-end">
           {myLockCount > 0 && (
             <StatPill
-              icon={<Lock size={12} strokeWidth={2.5} />}
+              icon={<Lock size={12} strokeWidth={2.5} color="var(--color-my-lock)" />}
               count={myLockCount}
               color="var(--color-my-lock)"
               title={`${myLockCount} locked by you`}
@@ -214,7 +206,7 @@ const ModuleCardInner: React.FC<ModuleCardProps> = ({
           )}
           {otherLockCount > 0 && (
             <StatPill
-              icon={<Lock size={12} strokeWidth={2.5} />}
+              icon={<Lock size={12} strokeWidth={2.5} color="var(--color-pending)" />}
               count={otherLockCount}
               color="var(--color-pending)"
               title={`${otherLockCount} locked by others`}
@@ -222,7 +214,7 @@ const ModuleCardInner: React.FC<ModuleCardProps> = ({
             />
           )}
           <StatPill
-            icon={<FlaskConical size={12} strokeWidth={2} />}
+            icon={<FlaskConical size={12} strokeWidth={2} color="var(--color-brand)" />}
             count={test_count}
             color="var(--color-brand)"
             title={`${test_count} ${test_count === 1 ? "Test" : "Tests"}`}
@@ -231,36 +223,33 @@ const ModuleCardInner: React.FC<ModuleCardProps> = ({
         </span>
       </span>
 
-      {/* ── Step stats ──
-          Added flex-wrap and reduced gap so 4-digit counts don't overflow the card */}
       <span className="flex items-center gap-3 flex-wrap mb-3 block">
         <StatPill
-          icon={<Check size={14} strokeWidth={2.5} />}
+          icon={<Check size={14} strokeWidth={2.5} color="var(--color-pass)" />}
           count={pass}
           color="var(--color-pass)"
           title={`${pass} passed`}
         />
         <StatPill
-          icon={<X size={14} strokeWidth={2.5} />}
+          icon={<X size={14} strokeWidth={2.5} color="var(--color-fail)" />}
           count={fail}
           color="var(--color-fail)"
           title={`${fail} failed`}
         />
         <StatPill
-          icon={<Clock size={14} strokeWidth={2} />}
+          icon={<Clock size={14} strokeWidth={2} color="var(--color-pending)" />}
           count={pending}
           color="var(--color-pending)"
           title={`${pending} pending`}
         />
         <StatPill
-          icon={<Layers size={14} strokeWidth={2} />}
+          icon={<Layers size={14} strokeWidth={2} color="var(--color-brand)" />}
           count={total}
           color="var(--color-brand)"
           title={`${total} total steps`}
         />
       </span>
 
-      {/* ── Progress bar ── */}
       <span className="block">
         <SegmentedBar
           passRate={passRate}
