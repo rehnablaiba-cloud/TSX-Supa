@@ -77,7 +77,7 @@ const SpringBar: React.FC<BarProps> = ({ passRate, failPct, pendingPct, total })
   );
 };
 
-// ─── StatPill — inline icon + number, matches ModuleCard exactly ──────────────
+// ─── StatPill ────────────────────────────────────────────────────────────────
 interface StatPillProps {
   icon:  React.ReactNode;
   count: number;
@@ -100,7 +100,7 @@ const StatPill: React.FC<StatPillProps> = ({ icon, count, color, title }) => (
   </span>
 );
 
-// ─── ProgressBar — bar + % inline, no separate label row ─────────────────────
+// ─── ProgressBar ─────────────────────────────────────────────────────────────
 interface ProgressBarProps {
   passRate:    number;
   failPct:     number;
@@ -268,7 +268,7 @@ const TestCardInner: React.FC<TestCardProps> = ({
         </div>
       )}
 
-      {/* Header row */}
+      {/* ── Header row: meta + buttons ── */}
       <div className="flex items-start justify-between gap-2">
         <div className="flex items-center gap-2 flex-wrap min-w-0">
           <span
@@ -303,10 +303,6 @@ const TestCardInner: React.FC<TestCardProps> = ({
               completed
             </span>
           )}
-
-          <h3 className="font-semibold text-t-primary text-sm truncate">
-            {mt.test?.name ?? mt.tests_name ?? "Unnamed Test"}
-          </h3>
         </div>
 
         {/* Action buttons */}
@@ -359,7 +355,12 @@ const TestCardInner: React.FC<TestCardProps> = ({
         </div>
       </div>
 
-      {/* Stat row — icon beside its number, coloured */}
+      {/* ── Test name: dedicated full-width line, never truncated by siblings ── */}
+      <h3 className="font-semibold text-t-primary text-sm truncate leading-tight">
+        {mt.test?.name ?? mt.tests_name ?? "Unnamed Test"}
+      </h3>
+
+      {/* Stat row */}
       <div className="flex items-center gap-3 flex-wrap">
         <StatPill icon={<Check   size={14} strokeWidth={2.5} color="var(--color-pass)"    />} count={displayPass}    color="var(--color-pass)"    title={`${displayPass} passed`}       />
         <StatPill icon={<X       size={14} strokeWidth={2.5} color="var(--color-fail)"    />} count={displayFail}    color="var(--color-fail)"    title={`${displayFail} failed`}        />
@@ -367,7 +368,7 @@ const TestCardInner: React.FC<TestCardProps> = ({
         <StatPill icon={<Layers  size={14} strokeWidth={2}   color="var(--color-brand)"   />} count={displayTotal}   color="var(--color-brand)"   title={`${displayTotal} total steps`}  />
       </div>
 
-      {/* Progress — bar + % on one row, no separate label row */}
+      {/* Progress */}
       <ProgressBar
         passRate={passRate}
         failPct={failPct}
