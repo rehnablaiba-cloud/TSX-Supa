@@ -15,6 +15,7 @@ import {
   Sun,
   Moon,
   LogOut,
+  Loader2,
   Users,
   ScrollText,
   MoreHorizontal,
@@ -70,6 +71,7 @@ const MobileNav: React.FC<Props> = ({ activePage, onNavigate }) => {
   const [activeModal, setModal] = useState<ActiveModal>(null);
   const [modules, setModules] = useState<ModuleOption[]>([]);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
 
   const navRef = useRef<HTMLElement>(null);
   const moreRef = useRef<HTMLDivElement>(null);
@@ -164,6 +166,7 @@ const MobileNav: React.FC<Props> = ({ activePage, onNavigate }) => {
   }, [moreOpen]);
 
   const handleSignOut = async () => {
+    setSigningOut(true);
     if (user?.id) await releaseLocksAndSignOut(user.id, signOut);
     else await signOut();
   };
@@ -312,13 +315,18 @@ const MobileNav: React.FC<Props> = ({ activePage, onNavigate }) => {
           {/* Sign out */}
           <button
             onClick={() => { handleSignOut(); setMoreOpen(false); }}
-            className="more-item flex flex-col items-center justify-center gap-1 p-2 rounded-xl transition-all duration-200 hover:bg-fail/10 active:scale-90"
+            disabled={signingOut}
+            className="more-item flex flex-col items-center justify-center gap-1 p-2 rounded-xl transition-all duration-200 hover:bg-fail/10 active:scale-90 disabled:opacity-50 disabled:pointer-events-none"
             style={{ width: 72 }}
           >
             <div className={trayIcon} style={{ background: "color-mix(in srgb, var(--color-fail) 12%, transparent)" }}>
-              <span className="text-fail/80"><LogOut size={16} /></span>
+              <span className="text-fail/80">
+                {signingOut ? <Loader2 size={16} className="animate-spin" /> : <LogOut size={16} />}
+              </span>
             </div>
-            <span className="text-[9px] font-medium text-fail/70 leading-tight text-center">Exit</span>
+            <span className="text-[9px] font-medium text-fail/70 leading-tight text-center">
+              {signingOut ? "Exiting…" : "Exit"}
+            </span>
           </button>
         </div>
 

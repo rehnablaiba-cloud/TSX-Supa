@@ -9,6 +9,7 @@ import {
   ChevronLeft,
   ChevronRight,
   LogOut,
+  Loader2,
   Search,
   CloudUpload,
   Images,
@@ -21,7 +22,7 @@ import {
   FlaskConical,
 } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
-import { supabase } from "../../supabase";
+import { releaseLocksAndSignOut } from "../../lib/rpc";
 import { Module } from "../../types";
 import ThemeToggle from "../UI/ThemeToggle";
 import R2MigrationModal from "../Modals/R2MigrationModal";
@@ -74,6 +75,7 @@ const Sidebar: React.FC<Props> = ({ activePage, onNavigate, modules }) => {
   const [collapsed,    setCollapsed]    = useState(false);
   const [search,       setSearch]       = useState("");
   const [openModal,    setOpenModal]    = useState<ModalKey>(null);
+  const [signingOut,   setSigningOut]   = useState(false);
   const { user, signOut, isLoading } = useAuth();
   const isAdmin = user?.role === "admin";
 
@@ -86,14 +88,9 @@ const Sidebar: React.FC<Props> = ({ activePage, onNavigate, modules }) => {
     );
 
   const handleSignOut = async () => {
-    try {
-      if (user?.id) {
-        await supabase.from("test_locks").delete().eq("user_id", user.id);
-      }
-      await signOut();
-    } catch (err) {
-      console.error("Sign out failed:", err);
-    }
+    setSigningOut(true);
+    if (user?.id) await releaseLocksAndSignOut(user.id, signOut);
+    else await signOut();
   };
 
   const handleCollapseToggle = () => {
@@ -279,9 +276,10 @@ const Sidebar: React.FC<Props> = ({ activePage, onNavigate, modules }) => {
                 <button
                   onClick={handleSignOut}
                   aria-label="Sign out"
-                  className="p-1.5 text-t-muted hover:text-fail hover:bg-bg-card rounded-lg transition-colors"
+                  disabled={signingOut}
+                  className="p-1.5 text-t-muted hover:text-fail hover:bg-bg-card rounded-lg transition-colors disabled:opacity-50 disabled:pointer-events-none"
                 >
-                  <LogOut size={15} />
+                  {signingOut ? <Loader2 size={15} className="animate-spin" /> : <LogOut size={15} />}
                 </button>
               </div>
             ) : (
@@ -289,9 +287,10 @@ const Sidebar: React.FC<Props> = ({ activePage, onNavigate, modules }) => {
                 onClick={handleSignOut}
                 aria-label="Sign out"
                 title="Sign out"
-                className="w-full flex justify-center p-1.5 rounded-lg text-t-muted hover:text-fail hover:bg-bg-card transition-colors"
+                disabled={signingOut}
+                className="w-full flex justify-center p-1.5 rounded-lg text-t-muted hover:text-fail hover:bg-bg-card transition-colors disabled:opacity-50 disabled:pointer-events-none"
               >
-                <LogOut size={15} />
+                {signingOut ? <Loader2 size={15} className="animate-spin" /> : <LogOut size={15} />}
               </button>
             ))}
         </div>

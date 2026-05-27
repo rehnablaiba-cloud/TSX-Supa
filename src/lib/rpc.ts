@@ -1225,19 +1225,13 @@ export function releaseLocksAndSignOut(
   signOut:  () => Promise<void>
 ): Promise<void> {
   return callRpc(async () => {
-    const { data: { session } } = await supabase.auth.getSession();
-    const email = session?.user?.email;
+    const { data, error } = await supabase
+      .from("test_locks")
+      .delete()
+      .eq("user_id", user_id)
+      .select();
 
-    if (email) {
-      const { data, error } = await supabase
-        .from("test_locks")
-        .delete()
-        .eq("locked_by_name", email)
-        .select();
-      console.log("Locks released:", data, "Error:", error);
-    } else {
-      console.warn("No email found in session — skipping lock release");
-    }
+    console.log("Locks released:", data, "Error:", error);
 
     await signOut();
   });
