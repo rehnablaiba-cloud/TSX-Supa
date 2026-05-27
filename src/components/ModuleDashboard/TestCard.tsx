@@ -15,29 +15,31 @@ import {
 import { useCountUp } from "../../hooks/useCountUp";
 import type { ActiveRevision, LockRow, ModuleTestRow } from "../../lib/hooks";
 
-// ─── Shimmer style (injected once) ───────────────────────────────────────────
-const CARD_STYLE = `
-@keyframes neonPulse {
-  0%,100% { box-shadow: 0 0 0 1.5px rgba(var(--neon-cyan),0.45), 0 0 12px 2px rgba(var(--neon-cyan),0.18); }
-  50%      { box-shadow: 0 0 0 1.5px rgba(var(--neon-cyan),0.45), 0 0 22px 6px rgba(var(--neon-cyan),0.32); }
-}
-@keyframes amberPulse {
-  0%,100% { box-shadow: 0 0 0 1.5px rgba(var(--neon-amber),0.45), 0 0 12px 2px rgba(var(--neon-amber),0.18); }
-  50%      { box-shadow: 0 0 0 1.5px rgba(var(--neon-amber),0.45), 0 0 22px 6px rgba(var(--neon-amber),0.32); }
-}
-@keyframes greenPulse {
-  0%,100% { box-shadow: 0 0 0 1.5px rgba(var(--neon-green),0.45), 0 0 12px 2px rgba(var(--neon-green),0.18); }
-  50%      { box-shadow: 0 0 0 1.5px rgba(var(--neon-green),0.45), 0 0 22px 6px rgba(var(--neon-green),0.32); }
-}
-`;
+// ─── Rounding helper: guarantees pass+fail+pending = 100 ─────────────────────
+function distributePercentages(pass: number, fail: number, pending: number, total: number) {
+  if (total === 0) return { passRate: 0, failPct: 0, pendingPct: 0 };
 
-let styleInjected = false;
-function injectStyle() {
-  if (styleInjected) return;
-  styleInjected = true;
-  const el = document.createElement("style");
-  el.textContent = CARD_STYLE;
-  document.head.appendChild(el);
+  const raw = [
+    { key: "pass"    as const, val: (pass    / total) * 100 },
+    { key: "fail"    as const, val: (fail    / total) * 100 },
+    { key: "pending" as const, val: (pending / total) * 100 },
+  ];
+
+  const floored = raw.map((r) => ({ ...r, floor: Math.floor(r.val), rem: r.val - Math.floor(r.val) }));
+  let passRate   = floored[0].floor;
+  let failPct    = floored[1].floor;
+  let pendingPct = floored[2].floor;
+
+  const toDistribute = 100 - (passRate + failPct + pendingPct);
+  floored.sort((a, b) => b.rem - a.rem);
+
+  for (let i = 0; i < toDistribute; i++) {
+    if (floored[i].key === "pass")    passRate++;
+    else if (floored[i].key === "fail") failPct++;
+    else                              pendingPct++;
+  }
+
+  return { passRate, failPct, pendingPct };
 }
 
 // ─── SpringBar ────────────────────────────────────────────────────────────────
@@ -69,7 +71,7 @@ const SpringBar: React.FC<BarProps> = ({ passRate, failPct, pendingPct, total })
         <div className="h-full" style={{ width: `${failPct}%`, background: "var(--color-fail)", transition: "width 0.45s cubic-bezier(0.34, 1.56, 0.64, 1)" }} />
       )}
       {pendingPct > 0 && (
-        <div className="h-full" style={{ width: `${pendingPct}%`, background: "var(--color-pend)", opacity: 0.3, transition: "width 0.45s cubic-bezier(0.34, 1.56, 0.64, 1)" }} />
+        <div className="h-full" style={{ width: `${pendingPct}%`, background: "var(--color-pending)", transition: "width 0.45s cubic-bezier(0.34, 1.56, 0.64, 1)" }} />
       )}
     </div>
   );
@@ -85,20 +87,20 @@ interface StatPillProps {
 
 const StatPill: React.FC<StatPillProps> = ({ icon, count, color, title }) => (
   <span
-    className="inline-flex items-center gap-0.5 shrink-0"
+    className="inline-flex items-center gap-1 shrink-0"
     title={title}
-    style={{ color }}
+    aria-label={`${title}: ${count}`}
   >
-    <span className="flex items-center leading-none">{icon}</span>
-    <span className="tabular-nums font-semibold leading-none text-[11px]">
+    <span className="flex items-center leading-none" aria-hidden="true">
+      {icon}
+    </span>
+    <span className="tabular-nums font-semibold leading-none text-xs" style={{ color }}>
       {count > 9999 ? "9999+" : count}
     </span>
   </span>
 );
 
 // ─── ProgressBar — bar + % inline, no separate label row ─────────────────────
-// Mirrors ModuleCard's SegmentedBar layout: single flex row, bar takes flex-1,
-// % pinned to the right. "Progress" label dropped — the bar is self-evident.
 interface ProgressBarProps {
   passRate:    number;
   failPct:     number;
@@ -116,7 +118,12 @@ const ProgressBar: React.FC<ProgressBarProps> = ({
     "var(--text-muted)";
 
   return (
-    <div className="flex items-center gap-1.5">
+    <div className="flex items-center gap-2">
+      <span className="sr-only">
+        {total === 0
+          ? "No steps recorded."
+          : `Pass rate ${displayRate}%.`}
+      </span>
       <div className="flex-1">
         <SpringBar
           passRate={passRate}
@@ -125,9 +132,8 @@ const ProgressBar: React.FC<ProgressBarProps> = ({
           total={total}
         />
       </div>
-      {/* % anchored inline — same position as ModuleCard's SegmentedBar */}
       <span
-        className="text-[10px] font-bold tabular-nums shrink-0 w-7 text-right"
+        className="text-xs font-bold tabular-nums shrink-0 w-8 text-right"
         style={{ color: rateLabelColor }}
       >
         {total > 0 ? `${displayRate}%` : "—"}
@@ -144,6 +150,10 @@ class CardErrorBoundary extends React.Component<
   state = { hasError: false };
   static getDerivedStateFromError() { return { hasError: true }; }
 
+  componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
+    console.error("TestCard render failure:", error, errorInfo);
+  }
+
   render() {
     if (this.state.hasError) {
       return (
@@ -151,10 +161,10 @@ class CardErrorBoundary extends React.Component<
           className="card flex flex-col items-center justify-center gap-2 text-center min-h-[120px]"
           style={{ borderColor: "color-mix(in srgb, var(--color-fail) 30%, transparent)" }}
         >
-          <span className="text-xs font-semibold text-t-muted truncate max-w-full px-2">
+          <span className="text-sm font-semibold text-t-muted truncate max-w-full px-2">
             {this.props.name}
           </span>
-          <span className="text-[11px] text-t-muted opacity-60">
+          <span className="text-xs text-t-muted opacity-60">
             Failed to render — refresh to retry
           </span>
         </div>
@@ -183,13 +193,9 @@ const TestCardInner: React.FC<TestCardProps> = ({
   activeRev, isAdmin,
   onExecute, onViewReport, onForceRelease,
 }) => {
-  injectStyle();
-
   const { pass, fail, pending, total } = mt;
 
-  const passRate   = total > 0 ? Math.round((pass / total) * 100) : 0;
-  const failPct    = total > 0 ? Math.round((fail / total) * 100) : 0;
-  const pendingPct = Math.max(0, 100 - passRate - failPct);
+  const { passRate, failPct, pendingPct } = distributePercentages(pass, fail, pending, total);
 
   const displayPass    = useCountUp(pass,     400);
   const displayFail    = useCountUp(fail,     400);
@@ -225,7 +231,7 @@ const TestCardInner: React.FC<TestCardProps> = ({
       {/* My-lock banner */}
       {isMyLock && lock && (
         <div className="flex items-center gap-1.5 self-start px-2.5 py-1 rounded-lg w-fit text-xs font-semibold text-[var(--color-my-lock)] border border-[color-mix(in_srgb,var(--color-my-lock)_40%,transparent)] bg-[color-mix(in_srgb,var(--color-my-lock)_10%,transparent)]">
-          <Lock size={11} className="text-[var(--color-my-lock)]" />
+          <Lock size={11} color="var(--color-my-lock)" />
           <span>Locked by me</span>
           <span className="opacity-50">·</span>
           <span className="opacity-70">
@@ -237,7 +243,7 @@ const TestCardInner: React.FC<TestCardProps> = ({
       {/* Other-lock banner */}
       {isOtherLock && lock && (
         <div className="flex items-center gap-1.5 self-start px-2.5 py-1 rounded-lg w-fit text-xs font-semibold text-[var(--color-other-lock)] border border-[color-mix(in_srgb,var(--color-other-lock)_40%,transparent)] bg-[color-mix(in_srgb,var(--color-other-lock)_10%,transparent)]">
-          <Lock size={11} />
+          <Lock size={11} color="var(--color-pending)" />
           <span>In use by {lock.locked_by_name}</span>
           <span className="opacity-50">·</span>
           <span className="opacity-70">
@@ -247,13 +253,14 @@ const TestCardInner: React.FC<TestCardProps> = ({
             <>
               <span className="opacity-65 mx-0.5">|</span>
               <button
+                type="button"
                 onClick={(e) => {
                   e.stopPropagation();
                   onForceRelease(mt.id, lock.locked_by_name);
                 }}
-                className="flex items-center gap-1 text-[11px] font-bold rounded-md px-1.5 py-0.5 transition-colors text-[var(--color-fail)] bg-[color-mix(in_srgb,var(--color-fail)_10%,transparent)] border border-[color-mix(in_srgb,var(--color-fail)_30%,transparent)]"
+                className="flex items-center gap-1 text-[11px] font-bold rounded-md px-1.5 py-0.5 transition-colors text-[var(--color-fail)] bg-[color-mix(in_srgb,var(--color-fail)_10%,transparent)] border border-[color-mix(in_srgb,var(--color-fail)_30%,transparent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-fail)]/50 focus-visible:ring-offset-1"
               >
-                <Unlock size={10} />
+                <Unlock size={10} color="var(--color-fail)" />
                 Release
               </button>
             </>
@@ -305,26 +312,29 @@ const TestCardInner: React.FC<TestCardProps> = ({
         {/* Action buttons */}
         <div className="flex items-center gap-1.5 shrink-0">
           <button
+            type="button"
             onClick={() => onViewReport(mt.id)}
             disabled={isOtherLock}
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors bg-bg-card hover:bg-bg-surface border border-(--border-color) text-t-secondary hover:text-t-primary disabled:opacity-30 disabled:cursor-not-allowed"
+            className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors bg-bg-card hover:bg-bg-surface border border-(--border-color) text-t-secondary hover:text-t-primary disabled:opacity-30 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-c-brand/50 focus-visible:ring-offset-1"
           >
-            <ChevronRight size={12} />
+            <ChevronRight size={12} color="var(--text-secondary)" />
             Report
           </button>
 
           {isCompleted ? (
             <button
+              type="button"
               onClick={() => onExecute(mt.id)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors bg-c-brand hover:bg-c-brand-hover text-(--bg-surface)"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors bg-c-brand hover:bg-c-brand-hover text-(--bg-surface) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-c-brand/50 focus-visible:ring-offset-1"
             >
-              <Eye size={12} />
+              <Eye size={12} color="var(--bg-surface)" />
               View
             </button>
           ) : isMyLock ? (
             <button
+              type="button"
               onClick={() => onExecute(mt.id)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all text-black"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all text-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-my-lock)]/50 focus-visible:ring-offset-1"
               style={{
                 background: "var(--color-my-lock)",
                 boxShadow:  "0 0 14px 3px rgba(var(--neon-cyan), 0.40)",
@@ -332,16 +342,17 @@ const TestCardInner: React.FC<TestCardProps> = ({
               onMouseEnter={(e) => { e.currentTarget.style.boxShadow = "0 0 20px 5px rgba(var(--neon-cyan), 0.55)"; }}
               onMouseLeave={(e) => { e.currentTarget.style.boxShadow = "0 0 14px 3px rgba(var(--neon-cyan), 0.40)"; }}
             >
-              <RotateCcw size={12} />
+              <RotateCcw size={12} color="#000000" />
               Resume
             </button>
           ) : (
             <button
+              type="button"
               onClick={() => onExecute(mt.id)}
               disabled={isOtherLock}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors bg-c-brand hover:bg-c-brand-hover text-(--bg-surface) disabled:opacity-30 disabled:cursor-not-allowed"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors bg-c-brand hover:bg-c-brand-hover text-(--bg-surface) disabled:opacity-30 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-c-brand/50 focus-visible:ring-offset-1"
             >
-              <Play size={12} />
+              <Play size={12} color="var(--bg-surface)" />
               Execute
             </button>
           )}
@@ -349,11 +360,11 @@ const TestCardInner: React.FC<TestCardProps> = ({
       </div>
 
       {/* Stat row — icon beside its number, coloured */}
-      <div className="flex items-center gap-3.5">
-        <StatPill icon={<Check   size={12} strokeWidth={2.5} />} count={displayPass}    color="var(--color-pass)"    title={`${displayPass} passed`}       />
-        <StatPill icon={<X       size={12} strokeWidth={2.5} />} count={displayFail}    color="var(--color-fail)"    title={`${displayFail} failed`}        />
-        <StatPill icon={<Clock   size={12} strokeWidth={2}   />} count={displayPending} color="var(--color-pending)" title={`${displayPending} pending`}    />
-        <StatPill icon={<Layers  size={12} strokeWidth={2}   />} count={displayTotal}   color="var(--color-brand)"   title={`${displayTotal} total steps`}  />
+      <div className="flex items-center gap-3 flex-wrap">
+        <StatPill icon={<Check   size={14} strokeWidth={2.5} color="var(--color-pass)"    />} count={displayPass}    color="var(--color-pass)"    title={`${displayPass} passed`}       />
+        <StatPill icon={<X       size={14} strokeWidth={2.5} color="var(--color-fail)"    />} count={displayFail}    color="var(--color-fail)"    title={`${displayFail} failed`}        />
+        <StatPill icon={<Clock   size={14} strokeWidth={2}   color="var(--color-pending)" />} count={displayPending} color="var(--color-pending)" title={`${displayPending} pending`}    />
+        <StatPill icon={<Layers  size={14} strokeWidth={2}   color="var(--color-brand)"   />} count={displayTotal}   color="var(--color-brand)"   title={`${displayTotal} total steps`}  />
       </div>
 
       {/* Progress — bar + % on one row, no separate label row */}
