@@ -11,54 +11,68 @@ interface ModuleCardProps {
   onClick:        () => void;
 }
 
+// ─── Segmented bar — 2 px tall, always-visible track, inline % label ──────────
 interface SegmentedBarProps {
-  passRate:   number;
-  failPct:    number;
-  pendingPct: number;
+  passRate:      number;
+  failPct:       number;
+  pendingPct:    number;
+  passLabelColor: string;
 }
 
-const SegmentedBar: React.FC<SegmentedBarProps> = ({ passRate, failPct, pendingPct }) => (
-  <div
-    className="h-2 rounded-full overflow-hidden flex gap-px"
-    style={{ background: "var(--bg-surface)" }}
-  >
-    {([
-      { pct: passRate,   color: "var(--color-pass)"    },
-      { pct: failPct,    color: "var(--color-fail)"    },
-      // Fix 1: was var(--text-muted) — use semantic data colour token
-      { pct: pendingPct, color: "var(--color-pending)" },
-    ]).map((seg, i) =>
-      seg.pct > 0 ? (
-        <div
-          key={i}
-          style={{
-            width:      `${seg.pct}%`,
-            background: seg.color,
-            height:     "100%",
-            transition: "width 0.45s cubic-bezier(0.34, 1.56, 0.64, 1)",
-          }}
-        />
-      ) : null
-    )}
+const SegmentedBar: React.FC<SegmentedBarProps> = ({
+  passRate, failPct, pendingPct, passLabelColor,
+}) => (
+  <div className="flex items-center gap-1.5">
+    {/* Track — always visible even at 0 % */}
+    <div
+      className="flex-1 h-[3px] rounded-full overflow-hidden flex gap-px"
+      style={{
+        background: "color-mix(in srgb, var(--border-color) 60%, transparent)",
+        boxShadow:  "inset 0 0 0 1px var(--border-color)",
+      }}
+    >
+      {([
+        { pct: passRate,   color: "var(--color-pass)"    },
+        { pct: failPct,    color: "var(--color-fail)"    },
+        { pct: pendingPct, color: "var(--color-pending)" },
+      ]).map((seg, i) =>
+        seg.pct > 0 ? (
+          <div
+            key={i}
+            style={{
+              width:      `${seg.pct}%`,
+              background: seg.color,
+              height:     "100%",
+              transition: "width 0.45s cubic-bezier(0.34, 1.56, 0.64, 1)",
+            }}
+          />
+        ) : null
+      )}
+    </div>
+
+    {/* Percentage — same line as bar, no separate row */}
+    <span
+      className="text-[10px] font-bold tabular-nums shrink-0 w-7 text-right"
+      style={{ color: passLabelColor }}
+    >
+      {passRate > 0 ? `${passRate}%` : "—"}
+    </span>
   </div>
 );
 
 // ─── IconBadge — unified icon + superscript count ─────────────────────────────
-// Replaces both LockBadge and the text stat pills.
-// Fix 2: merged to eliminate the text-[8px] / fontSize:"7px" conflict in the
-//        old LockBadge, and the var(--bg-surface) used as foreground text colour.
 interface IconBadgeProps {
   icon:   React.ReactNode;
   count:  number;
-  color:  string;  // applied to both the icon foreground and badge background
+  color:  string;
   title:  string;
-  small?: boolean; // true → header-area size (matches old LockBadge); false → stat-row size
+  small?: boolean;
 }
 
 const IconBadge: React.FC<IconBadgeProps> = ({ icon, count, color, title, small = false }) => (
   <span
     className="relative inline-flex items-center justify-center shrink-0"
-    style={{ width: small ? "20px" : "28px", height: small ? "20px" : "28px" }}
+    style={{ width: small ? "20px" : "26px", height: small ? "20px" : "26px" }}
     title={title}
   >
     <span style={{ color }}>{icon}</span>
@@ -66,12 +80,11 @@ const IconBadge: React.FC<IconBadgeProps> = ({ icon, count, color, title, small 
       className="absolute -top-1.5 -right-1.5 rounded-full font-black
         flex items-center justify-center leading-none"
       style={{
-        minWidth:  small ? "13px" : "16px",
-        height:    small ? "13px" : "16px",
-        fontSize:  small ? "7px"  : "8px",
-        padding:   "0 2px",
+        minWidth:   small ? "13px" : "15px",
+        height:     small ? "13px" : "15px",
+        fontSize:   small ? "7px"  : "7.5px",
+        padding:    "0 2px",
         background: color,
-        // Fix 3: was var(--bg-surface) — background token used as text colour
         color:      "var(--text-on-brand)",
         boxShadow:  "0 0 0 1.5px var(--bg-card)",
       }}
@@ -93,7 +106,7 @@ class CardErrorBoundary extends React.Component {
     if (this.state.hasError)
       return (
         <div
-          className="card flex flex-col items-center justify-center gap-2 text-center min-h-[160px]"
+          className="card flex flex-col items-center justify-center gap-2 text-center min-h-[120px]"
           style={{ borderColor: "color-mix(in srgb, var(--color-fail) 30%, transparent)" }}
         >
           <span className="text-xs font-semibold text-t-muted truncate max-w-full px-2">
@@ -127,32 +140,31 @@ const ModuleCardInner: React.FC<ModuleCardProps> = ({
   return (
     <button
       onClick={onClick}
-      className="card text-left hover:border-c-brand/50 hover:shadow-xl transition-all duration-300 cursor-pointer group"
+      className="card p-3 text-left hover:border-c-brand/50 hover:shadow-xl
+        transition-all duration-300 cursor-pointer group"
       style={cardStyle}
     >
-      {/* Header */}
-      <div className="flex items-start gap-3 mb-4">
+      {/* Header — name / description / badges */}
+      <div className="flex items-start gap-2 mb-2.5">
         <span
-          className="w-3 h-3 rounded-full mt-1.5 shrink-0"
+          className="w-2 h-2 rounded-full mt-1.5 shrink-0"
           style={{ backgroundColor: "var(--color-brand)" }}
         />
         <div className="flex-1 min-w-0">
-          <h3 className="font-semibold text-t-primary group-hover:text-c-brand transition-colors truncate">
+          <h3 className="text-sm font-semibold text-t-primary group-hover:text-c-brand
+            transition-colors truncate leading-tight">
             {module.name}
           </h3>
           {module.description && (
-            <p className="text-xs text-t-muted mt-0.5 truncate">{module.description}</p>
+            <p className="text-[11px] text-t-muted mt-0.5 truncate">{module.description}</p>
           )}
         </div>
 
-        {/* Header badges — locks + test count, all icon-based, small variant */}
-        {/* Fix 4: otherLockCount was var(--color-pend) (truncated token) → var(--color-pending) */}
-        {/* Fix 5: indentation was inconsistent on the otherLockCount block   */}
-        {/* Fix 6: test count was a text pill — now an IconBadge like locks   */}
-        <div className="flex items-center gap-2.5 shrink-0">
+        {/* Locks + test count */}
+        <div className="flex items-center gap-2 shrink-0">
           {myLockCount > 0 && (
             <IconBadge
-              icon={<Lock size={11} strokeWidth={2.5} />}
+              icon={<Lock size={10} strokeWidth={2.5} />}
               count={myLockCount}
               color="var(--color-my-lock)"
               title={`${myLockCount} locked by you`}
@@ -161,7 +173,7 @@ const ModuleCardInner: React.FC<ModuleCardProps> = ({
           )}
           {otherLockCount > 0 && (
             <IconBadge
-              icon={<Lock size={11} strokeWidth={2.5} />}
+              icon={<Lock size={10} strokeWidth={2.5} />}
               count={otherLockCount}
               color="var(--color-pending)"
               title={`${otherLockCount} locked by others`}
@@ -169,7 +181,7 @@ const ModuleCardInner: React.FC<ModuleCardProps> = ({
             />
           )}
           <IconBadge
-            icon={<FlaskConical size={11} strokeWidth={2} />}
+            icon={<FlaskConical size={10} strokeWidth={2} />}
             count={test_count}
             color="var(--color-brand)"
             title={`${test_count} ${test_count === 1 ? "Test" : "Tests"}`}
@@ -178,48 +190,41 @@ const ModuleCardInner: React.FC<ModuleCardProps> = ({
         </div>
       </div>
 
-      {/* Step count stat row — icon-based with superscript, standard variant  */}
-      {/* Fix 7: replaces the old mix of badge-pass/badge-fail CSS classes,    */}
-      {/*        raw Tailwind pills, and inline styles — all now use IconBadge  */}
-      {/* Fix 8: typo "borrder" on Total badge is gone with this replacement   */}
-      {/* Fix 9: pending dot was bg-(--text-muted) — now var(--color-pending)  */}
-      <div className="flex items-center gap-5 mb-4">
+      {/* Step stat icons */}
+      <div className="flex items-center gap-4 mb-3">
         <IconBadge
-          icon={<Check size={13} strokeWidth={2.5} />}
+          icon={<Check size={12} strokeWidth={2.5} />}
           count={pass}
           color="var(--color-pass)"
           title={`${pass} passed`}
         />
         <IconBadge
-          icon={<X size={13} strokeWidth={2.5} />}
+          icon={<X size={12} strokeWidth={2.5} />}
           count={fail}
           color="var(--color-fail)"
           title={`${fail} failed`}
         />
         <IconBadge
-          icon={<Clock size={13} strokeWidth={2} />}
+          icon={<Clock size={12} strokeWidth={2} />}
           count={pending}
           color="var(--color-pending)"
           title={`${pending} pending`}
         />
         <IconBadge
-          icon={<Layers size={13} strokeWidth={2} />}
+          icon={<Layers size={12} strokeWidth={2} />}
           count={total}
           color="var(--color-brand)"
           title={`${total} total steps`}
         />
       </div>
 
-      {/* Progress bar */}
-      <div className="mt-1">
-        <div className="flex justify-between text-xs text-t-muted mb-1">
-          <span>Progress</span>
-          <span className="font-semibold tabular-nums" style={{ color: passLabelColor }}>
-            {total > 0 ? `${passRate}%` : "—"}
-          </span>
-        </div>
-        <SegmentedBar passRate={passRate} failPct={failPct} pendingPct={pendingPct} />
-      </div>
+      {/* Progress — 3 px bar + inline % on one row, no separate label */}
+      <SegmentedBar
+        passRate={passRate}
+        failPct={failPct}
+        pendingPct={pendingPct}
+        passLabelColor={passLabelColor}
+      />
     </button>
   );
 };
