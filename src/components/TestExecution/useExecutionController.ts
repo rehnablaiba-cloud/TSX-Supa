@@ -34,11 +34,10 @@ interface Options {
   module_name:  string;
   currentMtId:  string;
   isAdmin:      boolean;
-  isViewOnly:   boolean;
   onBack:       () => void;
 }
 
-export function useExecutionController({ module_name, currentMtId, isAdmin, isViewOnly, onBack }: Options) {
+export function useExecutionController({ module_name, currentMtId, isAdmin, onBack }: Options) {
   const { user }                           = useAuth();
   const { addToast }                       = useToast();
   const { setActiveLock, clearActiveLock } = useActiveLock();
@@ -86,6 +85,7 @@ export function useExecutionController({ module_name, currentMtId, isAdmin, isVi
   // ── Guards ────────────────────────────────────────────────────────────────
   const lastAppliedStepResultsRef      = useRef<any>(null);
   const lockAcquireAttemptedForRef     = useRef<string | null>(null);
+  const lockSkippedRef                 = useRef(false); // true = view-only, lock intentionally skipped
   const isLockedRef                    = useRef(false);
   const isReadOnlyRef                  = useRef(false);
 
@@ -141,6 +141,7 @@ export function useExecutionController({ module_name, currentMtId, isAdmin, isVi
     }
     lastAppliedStepResultsRef.current     = null;
     lockAcquireAttemptedForRef.current    = null;
+    lockSkippedRef.current               = false;
     pendingInitScrollRef.current          = null;
     initScrollFiredRef.current            = false;
     setDataInitialized(false);
@@ -151,15 +152,44 @@ export function useExecutionController({ module_name, currentMtId, isAdmin, isVi
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentMtId]);
 
-  // ── Acquire lock once lock-check resolves ─────────────────────────────────
+  // ── TanStack queries ──────────────────────────────────────────────────────
+  // execContextQuery runs in parallel with the lock check — enabled as soon as
+  // lockQuery resolves and no other user holds the lock. The lock-acquire effect
+  // below reads is_visible directly from this cached data, so no separate
+  // Supabase call is needed.
+  const execContextQuery = useTestExecutionContext(currentMtId, module_name, {
+    enabled: !lockQuery.isLoading && !isLockedByOther,
+  });
+  const contextData = execContextQuery.data;
+  const revisionId  = contextData?.current_revision?.id ?? null;
+
+  // ── Acquire lock once lock-check AND context both resolve ─────────────────
   useEffect(() => {
     if (lockQuery.isLoading) return;
     if (lockAcquireAttemptedForRef.current === currentMtId) return;
+
+    // Fast-path: another user already holds the lock — no need to read context.
+    if (isLockedByOther) {
+      lockAcquireAttemptedForRef.current = currentMtId;
+      setLockAcquireAttempted(true);
+      return;
+    }
+
+    // Wait for execContextQuery to resolve — is_visible lives there; no extra
+    // Supabase round-trip needed.
+    if (execContextQuery.isLoading || !execContextQuery.data) return;
+
     lockAcquireAttemptedForRef.current = currentMtId;
-    if (isViewOnly)      { setLockAcquireAttempted(true); return; }  // view-only — never lock
-    if (isLockedByOther) { setLockAcquireAttempted(true); return; }
     const u = userRef.current;
     if (!u) return;
+
+    // Never acquire a lock for a completed (view-only) test.
+    if (execContextQuery.data.is_visible === false) {
+      lockSkippedRef.current = true;
+      setLockAcquireAttempted(true);
+      return;
+    }
+
     acquireLockMutation.mutate(
       { module_test_id: currentMtId, user_id: u.id, display_name: u.display_name ?? u.email ?? "User" },
       {
@@ -171,14 +201,7 @@ export function useExecutionController({ module_name, currentMtId, isAdmin, isVi
       }
     );
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lockQuery.isLoading, currentMtId]);
-
-  // ── TanStack queries ──────────────────────────────────────────────────────
-  const execContextQuery = useTestExecutionContext(currentMtId, module_name, {
-    enabled: lockAcquireAttempted && !isLockedByOther,
-  });
-  const contextData = execContextQuery.data;
-  const revisionId  = contextData?.current_revision?.id ?? null;
+  }, [lockQuery.isLoading, isLockedByOther, execContextQuery.isLoading, execContextQuery.data, currentMtId]);
 
   const execStepResultsQuery = useTestExecutionStepResults(revisionId, module_name, {
     enabled: lockAcquireAttempted && !isLockedByOther && !!revisionId,
@@ -244,7 +267,7 @@ export function useExecutionController({ module_name, currentMtId, isAdmin, isVi
     setDataInitialized(true);
 
     if (!isVisibleNow) {
-      if (!isViewOnly) {  // only release if we actually acquired a lock
+      if (!lockSkippedRef.current) {  // only release if we actually acquired a lock
         const u = userRef.current;
         if (u) releaseLockMutateRef.current({ module_test_id: currentMtId, user_id: u.id });
         clearActiveLock();
@@ -319,7 +342,7 @@ export function useExecutionController({ module_name, currentMtId, isAdmin, isVi
   const heartbeatIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   useEffect(() => {
     if (heartbeatIntervalRef.current) { clearInterval(heartbeatIntervalRef.current); heartbeatIntervalRef.current = null; }
-    if (isLockedByOther || !lockAcquireAttempted || isViewOnly) return;
+    if (isLockedByOther || !lockAcquireAttempted || lockSkippedRef.current) return;
     heartbeatIntervalRef.current = setInterval(() => {
       const u = userRef.current;
       if (u) heartbeatMutateRef.current({ module_test_id: currentMtId, user_id: u.id });
@@ -467,7 +490,7 @@ export function useExecutionController({ module_name, currentMtId, isAdmin, isVi
   const handleFinish = useCallback(async () => {
     const u = userRef.current;
     await flushPending();
-    if (u && isVisible && !isViewOnly) {
+    if (u && isVisible && !lockSkippedRef.current) {
       releaseLockMutation.mutate({ module_test_id: currentMtId, user_id: u.id });
       clearActiveLock();
       insertTestFinished(module_name, currentTest?.name ?? "Unknown", u.display_name ?? u.email ?? "User", "pending");

@@ -4,7 +4,6 @@ export interface Props {
   module_name:           string;
   initialmodule_test_id: string;
   isAdmin?:              boolean;
-  isViewOnly?:           boolean;
   onBack:                () => void;
 }
 
