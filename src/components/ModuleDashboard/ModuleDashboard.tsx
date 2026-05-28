@@ -114,7 +114,7 @@ const CHART_TYPES: { type: ChartType; label: string }[] = [
 interface Props {
   module_name:  string;
   onBack:       () => void;
-  onExecute:    (module_test_id: string) => void;
+  onExecute:    (module_test_id: string, is_visible: boolean) => void;
   onViewReport: (module_test_id: string) => void;
 }
 
@@ -456,7 +456,7 @@ const ModuleDashboard: React.FC<Props> = ({
                   isCompleted={isCompleted}
                   activeRev={activeRev}
                   isAdmin={isAdmin}
-                  onExecute={onExecute}
+                  onExecute={(id) => onExecute(id, mt.is_visible)}
                   onViewReport={onViewReport}
                   onForceRelease={handleForceRelease}
                 />
