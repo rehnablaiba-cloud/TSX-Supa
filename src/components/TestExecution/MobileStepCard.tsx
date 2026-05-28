@@ -140,7 +140,7 @@ const MobileStepCard = memo(
           {/* Expected */}
           <div className="grid grid-cols-[72px_1fr] border-b border-(--border-color)">
             <div className="px-3 py-2.5 border-r border-(--border-color) flex items-start" style={{ backgroundColor: "var(--bg-card)" }}>
-              <span className="text-[10px] font-semibold text-t-muted uppercase tracking-wider mt-0.5">Expected</span>
+              <span className="text-[10px] font-semibold text-t-muted uppercase tracking-wider mt-0.5">Expected Result</span>
             </div>
             <div className="px-3 py-2.5 min-w-0" style={{ backgroundColor: "var(--bg-surface)" }}>
               <p className="text-sm leading-snug break-words text-t-secondary whitespace-pre-wrap">{step.expected_result}</p>
