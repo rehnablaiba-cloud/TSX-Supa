@@ -2,7 +2,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Moon, Palette, RotateCcw, Sun } from "lucide-react";
 import ModalShell from "../Layout/ModalShell";
-import { useAuth } from "../../context/AuthContext";
 import { useTheme } from "../../context/ThemeContext";
 import {
   tokens as defaultTokens, palette as defaultPalette,
@@ -488,12 +487,4 @@ const ThemeEditorPanel: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   );
 };
 
-interface Props { onClose: () => void; }
-
-const ThemeEditor: React.FC<Props> = ({ onClose }) => {
-  const { user } = useAuth();
-  if (user?.role !== "admin") return null;
-  return <ThemeEditorPanel onClose={onClose} />;
-};
-
-export default ThemeEditor;
+export default ThemeEditorPanel;
