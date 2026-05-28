@@ -1,7 +1,7 @@
 // src/components/TestExecution/index.tsx
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { Upload, RotateCcw, AlertTriangle, FileSpreadsheet, FileText } from "lucide-react";
+import { Upload, RotateCcw, AlertTriangle, FileSpreadsheet, FileText, Check } from "lucide-react";
 import type { RawStepResult } from "../../lib/hooks";
 import Topbar      from "../Layout/Topbar";
 import Spinner     from "../UI/Spinner";
@@ -17,6 +17,59 @@ import { useExecutionController } from "./useExecutionController";
 import { EMPTY_URLS, DIVIDER_LEVELS, MOBILE_DIVIDER_LEVELS } from "./constants";
 import { getDividerLevel, cleanDividerLabel } from "./utils";
 import type { Props } from "./types";
+
+// ─── Compact icon buttons (matches ModuleDashboard exactly) ──────────────────
+
+const ICON_BTN_BASE =
+  "relative flex items-center justify-center p-2 rounded-lg transition " +
+  "bg-bg-card hover:bg-bg-surface border border-(--border-color) text-t-primary " +
+  "disabled:opacity-40 disabled:cursor-not-allowed group";
+
+const IconButton: React.FC<{
+  label:     string;
+  onClick:   () => void;
+  disabled?: boolean;
+  children:  React.ReactNode;
+}> = ({ label, onClick, disabled, children }) => (
+  <button onClick={onClick} disabled={disabled} className={ICON_BTN_BASE}>
+    {children}
+    <span
+      className="pointer-events-none absolute top-full left-1/2 -translate-x-1/2 mt-2
+        px-2 py-1 text-xs font-medium whitespace-nowrap rounded-md z-20
+        bg-bg-card border border-(--border-color) text-t-primary shadow-sm
+        opacity-0 group-hover:opacity-100 transition-opacity duration-150"
+    >
+      {label}
+    </span>
+  </button>
+);
+
+const PrimaryIconButton: React.FC<{
+  label:     string;
+  onClick:   () => void;
+  disabled?: boolean;
+  children:  React.ReactNode;
+}> = ({ label, onClick, disabled, children }) => (
+  <button
+    onClick={onClick}
+    disabled={disabled}
+    className="relative flex items-center justify-center p-2 rounded-lg transition
+      bg-(--color-brand) hover:opacity-90 text-(--text-on-brand)
+      disabled:opacity-40 disabled:cursor-not-allowed group shadow-sm"
+  >
+    {children}
+    <span
+      className="pointer-events-none absolute top-full left-1/2 -translate-x-1/2 mt-2
+        px-2 py-1 text-xs font-medium whitespace-nowrap rounded-md z-20
+        bg-bg-card border border-(--border-color) text-t-primary shadow-sm
+        opacity-0 group-hover:opacity-100 transition-opacity duration-150"
+    >
+      {label}
+    </span>
+  </button>
+);
+
+// ─── Component ──────────────────────────────────────────────────────────────
 
 const TestExecution: React.FC<Props> = ({ module_name, initialmodule_test_id, isAdmin = false, onBack }) => {
   const ctrl = useExecutionController({ module_name, currentMtId: initialmodule_test_id, isAdmin, onBack });
@@ -57,26 +110,6 @@ const TestExecution: React.FC<Props> = ({ module_name, initialmodule_test_id, is
   useEffect(() => { virtualizerRef.current = rowVirtualizer; }, [rowVirtualizer, virtualizerRef]);
 
   // ── Breakpoint tracking ──────────────────────────────────────────────────
-  // We conditionally render EITHER the desktop grid OR mobile cards — never both.
-  //
-  // The problem with rendering both (CSS show/hide):
-  //   measureElement is a callback ref. React calls it synchronously on mount
-  //   via getBoundingClientRect() — before any ResizeObserver is involved.
-  //   Both branches mount in the same render pass. Desktop rows fire first
-  //   (correct heights), then mobile cards fire with getBoundingClientRect()
-  //   = 0 because they are display:none on desktop. That 0 overwrites the
-  //   correct desktop measurement for every shared data-index.
-  //
-  // Effect A (stacking): all item sizes → 0, so all 151 items "fit" in any
-  //   viewport → TanStack Virtual renders all at translateY(0) → stacking.
-  //
-  // Effect B (blank): once real heights are restored, TanStack Virtual
-  //   correctly places items — but a hidden second bug emerges: if
-  //   scrollRef.clientHeight is 0 (see ExportModal note below), zero items
-  //   are in the visible range → blank screen.
-  //
-  // Conditional rendering fixes both: one branch in DOM → one measureElement
-  // call per index with real heights → flex-1 scroll container owns its space.
   const [isDesktop, setIsDesktop] = useState(
     () => typeof window !== "undefined" && window.matchMedia("(min-width: 768px)").matches
   );
@@ -88,11 +121,6 @@ const TestExecution: React.FC<Props> = ({ module_name, initialmodule_test_id, is
   }, []);
 
   // ── Init scroll ──────────────────────────────────────────────────────────
-  // clearPendingScroll is a stable useCallback from the controller — it won't
-  // thrash this effect. We only clear the intent AFTER a successful scroll
-  // (idx !== -1). If filtered is still empty when the effect fires, we leave
-  // pendingScrollStepId set so the effect retries automatically when filtered
-  // updates (it's in the dependency array).
   useEffect(() => {
     if (!pendingScrollStepId || isGlobalLoading) return;
     let r1: number, r2: number, t: ReturnType<typeof setTimeout>;
@@ -158,14 +186,9 @@ const TestExecution: React.FC<Props> = ({ module_name, initialmodule_test_id, is
     );
   }
 
-  // IMPORTANT: Modals are rendered as siblings to the flex column, NOT inside
-  // it. ExportModal is always mounted (isOpen controls visibility). If placed
-  // inside the flex column as a sibling to the scroll div, it becomes a flex
-  // child. Any non-zero height it renders when isOpen=false silently steals
-  // space from flex-1, collapsing scrollRef.clientHeight → 0 → blank list.
   return (
     <>
-      {/* Out-of-flow overlays — must stay outside the flex column */}
+      {/* Out-of-flow overlays */}
       {imagePreview && (
         <ImagePreviewModal images={imagePreview.urls} initialIndex={imagePreview.idx} label={imagePreview.label} onClose={() => setImagePreview(null)} />
       )}
@@ -182,22 +205,32 @@ const TestExecution: React.FC<Props> = ({ module_name, initialmodule_test_id, is
         ]}
       />
 
-      {/* Main layout — the ONLY flex column; scrollRef must be its only flex-1 child */}
+      {/* Main layout */}
       <div className="flex flex-col" style={{ height: "100dvh" }}>
 
         {/* Header */}
         <div className="shrink-0">
           <Topbar
-            title={currentTest ? `${currentTest.serial_no}. ${currentTest.name}` : "Test Execution"}
-            subtitle={module_name} onBack={onBack}
+            title={
+              <span className="truncate block" title={currentTest ? `${currentTest.serial_no}. ${currentTest.name}` : "Test Execution"}>
+                {currentTest ? `${currentTest.serial_no}. ${currentTest.name}` : "Test Execution"}
+              </span>
+            }
+            subtitle={module_name}
+            onBack={onBack}
             actions={
-              <>
-                <button onClick={() => setShowExportModal(true)} disabled={steps.length === 0}
-                  className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg bg-bg-card hover:bg-bg-surface border border-(--border-color) text-t-primary transition disabled:opacity-40 disabled:cursor-not-allowed">
-                  <Upload size={13} /> Export
-                </button>
-                <button onClick={handleFinish} className="btn-primary text-sm">Finish Test</button>
-              </>
+              <div className="flex items-center gap-2">
+                <IconButton
+                  label="Export"
+                  onClick={() => setShowExportModal(true)}
+                  disabled={steps.length === 0}
+                >
+                  <Upload size={16} />
+                </IconButton>
+                <PrimaryIconButton label="Finish Test" onClick={handleFinish}>
+                  <Check size={16} />
+                </PrimaryIconButton>
+              </div>
             }
           />
 
@@ -235,10 +268,7 @@ const TestExecution: React.FC<Props> = ({ module_name, initialmodule_test_id, is
           </div>
         </div>
 
-        {/* Scroll container — flex-1 only works correctly when it is the sole
-            non-shrink-0 flex child. Keep modals out of this column.
-            pb-20 on mobile clears the fixed MobileNav so the last item
-            (including the Undo All strip) is never hidden behind it.        */}
+        {/* Scroll container */}
         <div ref={scrollRef} className={`flex-1 min-h-0 overflow-y-auto${!isDesktop ? " pb-20" : ""}`}>
           {filtered.length === 0 ? (
             <div className="text-center text-t-muted py-20 text-sm">No steps match your filter.</div>
