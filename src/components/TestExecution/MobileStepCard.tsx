@@ -46,9 +46,10 @@ const MobileStepCard = memo(
       return () => { document.body.style.overflow = original; };
     }, [showRemarksDialog]);
 
-    const accentColor = isFocused
-      ? "var(--color-brand)"
-      : step.status === "pass" ? "var(--color-pass)"
+    // Accent is ALWAYS based on status so pass/fail color shows immediately
+    // and remains visible even when the card is focused.
+    const accentColor =
+      step.status === "pass" ? "var(--color-pass)"
       : step.status === "fail" ? "var(--color-fail)"
       : "var(--border-color)";
 
@@ -92,8 +93,8 @@ const MobileStepCard = memo(
 
         <div
           onClick={() => onFocus(step.stepId)}
-          className={`rounded-xl overflow-hidden border w-full cursor-pointer transition-shadow ${isFocused ? "ring-2 ring-[color-mix(in_srgb,var(--color-brand),white_30%)]" : ""}`}
-          style={{ backgroundColor: "var(--bg-surface)", borderLeftColor: accentColor, borderLeftWidth: 3, borderColor: "var(--border-color)", isolation: "isolate" }}
+          className={`rounded-xl overflow-hidden border border-(--border-color) w-full cursor-pointer transition-shadow shadow-sm ${isFocused ? "ring-2 ring-[color-mix(in_srgb,var(--color-brand),white_30%)]" : ""}`}
+          style={{ backgroundColor: "var(--bg-surface)", borderLeftWidth: 3, borderLeftColor: accentColor, isolation: "isolate" }}
         >
           {/* Header */}
           <div className="flex items-center justify-between px-3 py-2 border-b border-(--border-color)" style={{ backgroundColor: "var(--bg-card)" }}>
@@ -123,7 +124,7 @@ const MobileStepCard = memo(
               <span className="text-[10px] font-semibold text-t-muted uppercase tracking-wider mt-0.5">Action</span>
             </div>
             <div className="px-3 py-2.5 min-w-0" style={{ backgroundColor: "var(--bg-surface)" }}>
-              <p className="text-sm leading-snug wrap-break-word text-t-primary whitespace-pre-wrap">{step.action}</p>
+              <p className="text-sm leading-snug break-words text-t-primary whitespace-pre-wrap">{step.action}</p>
               {!!actionImageUrls.length && (
                 <div className="mt-2 flex flex-wrap gap-2">
                   {actionImageUrls.map((url, i) => (
@@ -142,7 +143,7 @@ const MobileStepCard = memo(
               <span className="text-[10px] font-semibold text-t-muted uppercase tracking-wider mt-0.5">Expected</span>
             </div>
             <div className="px-3 py-2.5 min-w-0" style={{ backgroundColor: "var(--bg-surface)" }}>
-              <p className="text-sm leading-snug wrap-break-word text-t-secondary whitespace-pre-wrap">{step.expected_result}</p>
+              <p className="text-sm leading-snug break-words text-t-secondary whitespace-pre-wrap">{step.expected_result}</p>
               {!!expectedImageUrls.length && (
                 <div className="mt-2 flex flex-wrap gap-2">
                   {expectedImageUrls.map((url, i) => (

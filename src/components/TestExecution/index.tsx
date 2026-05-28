@@ -211,11 +211,7 @@ const TestExecution: React.FC<Props> = ({ module_name, initialmodule_test_id, is
         {/* Header */}
         <div className="shrink-0">
           <Topbar
-            title={
-              <span className="truncate block" title={currentTest ? `${currentTest.serial_no}. ${currentTest.name}` : "Test Execution"}>
-                {currentTest ? `${currentTest.serial_no}. ${currentTest.name}` : "Test Execution"}
-              </span>
-            }
+            title={currentTest ? `${currentTest.serial_no}. ${currentTest.name}` : "Test Execution"}
             subtitle={module_name}
             onBack={onBack}
             actions={
