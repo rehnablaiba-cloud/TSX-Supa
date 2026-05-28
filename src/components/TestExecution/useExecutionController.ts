@@ -34,10 +34,11 @@ interface Options {
   module_name:  string;
   currentMtId:  string;
   isAdmin:      boolean;
+  isViewOnly:   boolean;
   onBack:       () => void;
 }
 
-export function useExecutionController({ module_name, currentMtId, isAdmin, onBack }: Options) {
+export function useExecutionController({ module_name, currentMtId, isAdmin, isViewOnly, onBack }: Options) {
   const { user }                           = useAuth();
   const { addToast }                       = useToast();
   const { setActiveLock, clearActiveLock } = useActiveLock();
@@ -155,6 +156,7 @@ export function useExecutionController({ module_name, currentMtId, isAdmin, onBa
     if (lockQuery.isLoading) return;
     if (lockAcquireAttemptedForRef.current === currentMtId) return;
     lockAcquireAttemptedForRef.current = currentMtId;
+    if (isViewOnly)      { setLockAcquireAttempted(true); return; }  // view-only — never lock
     if (isLockedByOther) { setLockAcquireAttempted(true); return; }
     const u = userRef.current;
     if (!u) return;
@@ -238,16 +240,17 @@ export function useExecutionController({ module_name, currentMtId, isAdmin, onBa
 
     const isVisibleNow = contextData.is_visible ?? true;
     setIsVisible(isVisibleNow);
+    isReadOnlyRef.current = !isVisibleNow;  // set before early return so ref is always correct
     setDataInitialized(true);
 
     if (!isVisibleNow) {
-      const u = userRef.current;
-      if (u) releaseLockMutateRef.current({ module_test_id: currentMtId, user_id: u.id });
-      clearActiveLock();
+      if (!isViewOnly) {  // only release if we actually acquired a lock
+        const u = userRef.current;
+        if (u) releaseLockMutateRef.current({ module_test_id: currentMtId, user_id: u.id });
+        clearActiveLock();
+      }
       return;
     }
-
-    isReadOnlyRef.current = !isVisibleNow;
 
     if (isVisibleNow) {
       const firstPending = merged.find((s) => !s.is_divider && s.status === "pending");
@@ -316,7 +319,7 @@ export function useExecutionController({ module_name, currentMtId, isAdmin, onBa
   const heartbeatIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   useEffect(() => {
     if (heartbeatIntervalRef.current) { clearInterval(heartbeatIntervalRef.current); heartbeatIntervalRef.current = null; }
-    if (isLockedByOther || !lockAcquireAttempted) return;
+    if (isLockedByOther || !lockAcquireAttempted || isViewOnly) return;
     heartbeatIntervalRef.current = setInterval(() => {
       const u = userRef.current;
       if (u) heartbeatMutateRef.current({ module_test_id: currentMtId, user_id: u.id });
@@ -464,7 +467,7 @@ export function useExecutionController({ module_name, currentMtId, isAdmin, onBa
   const handleFinish = useCallback(async () => {
     const u = userRef.current;
     await flushPending();
-    if (u && isVisible) {
+    if (u && isVisible && !isViewOnly) {
       releaseLockMutation.mutate({ module_test_id: currentMtId, user_id: u.id });
       clearActiveLock();
       insertTestFinished(module_name, currentTest?.name ?? "Unknown", u.display_name ?? u.email ?? "User", "pending");

@@ -18,8 +18,8 @@ import { EMPTY_URLS, DIVIDER_LEVELS, MOBILE_DIVIDER_LEVELS } from "./constants";
 import { getDividerLevel, cleanDividerLabel } from "./utils";
 import type { Props } from "./types";
 
-const TestExecution: React.FC<Props> = ({ module_name, initialmodule_test_id, isAdmin = false, onBack }) => {
-  const ctrl = useExecutionController({ module_name, currentMtId: initialmodule_test_id, isAdmin, onBack });
+const TestExecution: React.FC<Props> = ({ module_name, initialmodule_test_id, isAdmin = false, isViewOnly = false, onBack }) => {
+  const ctrl = useExecutionController({ module_name, currentMtId: initialmodule_test_id, isAdmin, isViewOnly, onBack });
 
   const {
     filter, setFilter, search, setSearch,
