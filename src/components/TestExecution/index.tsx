@@ -1,7 +1,7 @@
 // src/components/TestExecution/index.tsx
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { Upload, RotateCcw, AlertTriangle, FileSpreadsheet, FileText, Check } from "lucide-react";
+import { Upload, RotateCcw, AlertTriangle, FileSpreadsheet, FileText, Check, Loader2 } from "lucide-react";
 import type { RawStepResult } from "../../lib/hooks";
 import Topbar      from "../Layout/Topbar";
 import Spinner     from "../UI/Spinner";
@@ -29,10 +29,11 @@ const IconButton: React.FC<{
   label:     string;
   onClick:   () => void;
   disabled?: boolean;
+  loading?:  boolean;
   children:  React.ReactNode;
-}> = ({ label, onClick, disabled, children }) => (
-  <button onClick={onClick} disabled={disabled} className={ICON_BTN_BASE}>
-    {children}
+}> = ({ label, onClick, disabled, loading, children }) => (
+  <button onClick={onClick} disabled={disabled || loading} className={ICON_BTN_BASE}>
+    {loading ? <Loader2 size={16} className="animate-spin" /> : children}
     <span
       className="pointer-events-none absolute top-full left-1/2 -translate-x-1/2 mt-2
         px-2 py-1 text-xs font-medium whitespace-nowrap rounded-md z-20
@@ -48,16 +49,21 @@ const PrimaryIconButton: React.FC<{
   label:     string;
   onClick:   () => void;
   disabled?: boolean;
+  loading?:  boolean;
+  pulse?:    boolean;
   children:  React.ReactNode;
-}> = ({ label, onClick, disabled, children }) => (
+}> = ({ label, onClick, disabled, loading, pulse, children }) => (
   <button
     onClick={onClick}
-    disabled={disabled}
+    disabled={disabled || loading}
     className="relative flex items-center justify-center p-2 rounded-lg transition
       bg-(--color-brand) hover:opacity-90 text-(--text-on-brand)
-      disabled:opacity-40 disabled:cursor-not-allowed group shadow-sm"
+      disabled:opacity-40 disabled:cursor-not-allowed group shadow-sm overflow-hidden"
   >
-    {children}
+    {pulse && !loading && (
+      <span className="absolute inset-0 rounded-lg animate-ping bg-(--color-brand) opacity-20" />
+    )}
+    {loading ? <Loader2 size={16} className="animate-spin" /> : children}
     <span
       className="pointer-events-none absolute top-full left-1/2 -translate-x-1/2 mt-2
         px-2 py-1 text-xs font-medium whitespace-nowrap rounded-md z-20
@@ -88,6 +94,11 @@ const TestExecution: React.FC<Props> = ({ module_name, initialmodule_test_id, is
   } = ctrl;
 
   const { passCount, failCount, totalCount, doneCount, progressPct, passPct, failPct } = stats;
+
+  // ── Local loading states ─────────────────────────────────────────────────
+  const [isFinishing,  setIsFinishing]  = useState(false);
+  const [isExporting,  setIsExporting]  = useState(false);
+  const [isReleasing,  setIsReleasing]  = useState(false);
 
   // ── Virtualizer ─────────────────────────────────────────────────────────
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -177,8 +188,9 @@ const TestExecution: React.FC<Props> = ({ module_name, initialmodule_test_id, is
         <LockedScreen locked_by_name={lockRecord!.locked_by_name} test_name={currentTest?.name ?? "this test"} onBack={onBack} />
         {isAdmin && (
           <div className="p-4 flex justify-center">
-            <button onClick={handleForceRelease} className="text-xs text-fail hover:text-[color-mix(in_srgb,var(--color-fail),white_50%)] underline underline-offset-2 transition-colors">
-              Force-release lock (admin)
+            <button onClick={async () => { setIsReleasing(true); try { await handleForceRelease(); } finally { setIsReleasing(false); } }} disabled={isReleasing}
+              className="text-xs text-fail hover:text-[color-mix(in_srgb,var(--color-fail),white_50%)] underline underline-offset-2 transition-colors disabled:opacity-40 disabled:cursor-not-allowed flex items-center gap-1">
+              {isReleasing && <Loader2 size={12} className="animate-spin" />} Force-release lock (admin)
             </button>
           </div>
         )}
@@ -200,8 +212,8 @@ const TestExecution: React.FC<Props> = ({ module_name, initialmodule_test_id, is
         title="Export Test Results" subtitle={`${module_name} · ${currentTest?.name ?? ""}`}
         stats={exportStats}
         options={[
-          { label: "CSV", icon: <FileSpreadsheet size={16} />, color: "bg-(--bg-card) border border-(--border-color) text-(--text-primary)", hoverColor: "hover:bg-(--bg-surface) hover:border-(--color-brand)", onConfirm: () => exportExecutionCSV(module_name, exportTestName, stepsAsRaw) },
-          { label: "PDF", icon: <FileText        size={16} />, color: "bg-(--bg-card) border border-(--border-color) text-(--text-primary)", hoverColor: "hover:bg-(--bg-surface) hover:border-(--color-brand)", onConfirm: () => exportExecutionPDF(module_name, exportTestName, stepsAsRaw) },
+          { label: isExporting ? "Preparing…" : "CSV", icon: isExporting ? <Loader2 size={16} className="animate-spin" /> : <FileSpreadsheet size={16} />, color: "bg-(--bg-card) border border-(--border-color) text-(--text-primary)", hoverColor: "hover:bg-(--bg-surface) hover:border-(--color-brand)", onConfirm: async () => { setIsExporting(true); try { await exportExecutionCSV(module_name, exportTestName, stepsAsRaw); } finally { setIsExporting(false); setShowExportModal(false); } } },
+          { label: isExporting ? "Preparing…" : "PDF", icon: isExporting ? <Loader2 size={16} className="animate-spin" /> : <FileText size={16} />, color: "bg-(--bg-card) border border-(--border-color) text-(--text-primary)", hoverColor: "hover:bg-(--bg-surface) hover:border-(--color-brand)", onConfirm: async () => { setIsExporting(true); try { await exportExecutionPDF(module_name, exportTestName, stepsAsRaw); } finally { setIsExporting(false); setShowExportModal(false); } } },
         ]}
       />
 
@@ -212,7 +224,7 @@ const TestExecution: React.FC<Props> = ({ module_name, initialmodule_test_id, is
         <div className="shrink-0">
           <Topbar
             title={currentTest ? `${currentTest.serial_no}. ${currentTest.name}` : "Test Execution"}
-            subtitle={module_name}
+            subtitle={currentRevision ? `${module_name} · Rev ${typeof currentRevision === "string" ? currentRevision : (currentRevision as any).revision_no ?? (currentRevision as any).name ?? ""}` : module_name}
             onBack={onBack}
             actions={
               <div className="flex items-center gap-2">
@@ -220,10 +232,16 @@ const TestExecution: React.FC<Props> = ({ module_name, initialmodule_test_id, is
                   label="Export"
                   onClick={() => setShowExportModal(true)}
                   disabled={steps.length === 0}
+                  loading={isExporting}
                 >
                   <Upload size={16} />
                 </IconButton>
-                <PrimaryIconButton label="Finish Test" onClick={handleFinish}>
+                <PrimaryIconButton
+                  label="Finish Test"
+                  onClick={async () => { setIsFinishing(true); try { await handleFinish(); } finally { setIsFinishing(false); } }}
+                  loading={isFinishing}
+                  pulse={!isFinishing}
+                >
                   <Check size={16} />
                 </PrimaryIconButton>
               </div>
@@ -370,7 +388,7 @@ const TestExecution: React.FC<Props> = ({ module_name, initialmodule_test_id, is
                     <span className="text-xs text-t-muted">Admin action — resets all progress</span>
                     <button onClick={() => setShowUndoModal(true)} disabled={isUndoingAll}
                       className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-[color-mix(in_srgb,var(--color-pend),black_15%)] dark:text-[color-mix(in_srgb,var(--color-pend),white_30%)] bg-[color-mix(in_srgb,var(--color-pend)_10%,transparent)] hover:bg-[color-mix(in_srgb,var(--color-pend)_20%,transparent)] border border-[color-mix(in_srgb,var(--color-pend)_30%,transparent)] hover:border-[color-mix(in_srgb,var(--color-pend)_60%,transparent)] transition-colors whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed">
-                      <RotateCcw size={12} /> Undo All
+                      {isUndoingAll ? <Loader2 size={12} className="animate-spin" /> : <RotateCcw size={12} />} Undo All
                     </button>
                   </div>
                 </div>

@@ -23,6 +23,7 @@ import {
   Clock,
   Layers,
   Percent,
+  Loader2,
 } from "lucide-react";
 import {
   exportModuleDashboardCSV,
@@ -83,10 +84,11 @@ const IconButton: React.FC<{
   label:     string;
   onClick:   () => void;
   disabled?: boolean;
+  loading?:  boolean;
   children:  React.ReactNode;
-}> = ({ label, onClick, disabled, children }) => (
-  <button onClick={onClick} disabled={disabled} className={ICON_BTN_BASE}>
-    {children}
+}> = ({ label, onClick, disabled, loading, children }) => (
+  <button onClick={onClick} disabled={disabled || loading} className={ICON_BTN_BASE}>
+    {loading ? <Loader2 size={16} className="animate-spin" /> : children}
     <span
       className="pointer-events-none absolute top-full left-1/2 -translate-x-1/2 mt-2
         px-2 py-1 text-xs font-medium whitespace-nowrap rounded-md z-20
@@ -135,6 +137,7 @@ const ModuleDashboard: React.FC<Props> = ({
   const [showExport,   setShowExport]   = useState(false);
   const [releaseError, setReleaseError] = useState<string | null>(null);
   const [exporting,    setExporting]    = useState(false);
+  const [isRefreshing, setIsRefreshing]  = useState(false);
 
   const ct = useMemo(() => getChartTheme(theme), [theme]);
 
@@ -238,6 +241,11 @@ const ModuleDashboard: React.FC<Props> = ({
     [module_name, moduleDataQuery.data, stepDetailsQuery]
   );
 
+  const handleRefresh = useCallback(async () => {
+    setIsRefreshing(true);
+    try { await moduleDataQuery.refetch(); } finally { setIsRefreshing(false); }
+  }, [moduleDataQuery]);
+
   // ── Loading / error guards ────────────────────────────────────────────────
   if (moduleDataQuery.isLoading)
     return (
@@ -269,7 +277,7 @@ const ModuleDashboard: React.FC<Props> = ({
       </div>
     );
 
-  const isRefreshing = moduleDataQuery.isFetching && !moduleDataQuery.isLoading;
+  const isRefreshingQuery = moduleDataQuery.isFetching && !moduleDataQuery.isLoading;
 
   // ── Main render ───────────────────────────────────────────────────────────
   return (
@@ -283,14 +291,14 @@ const ModuleDashboard: React.FC<Props> = ({
         options={[
           {
             label:      exporting ? "Preparing…" : "CSV",
-            icon:       <FileSpreadsheet size={16} />,
+            icon:       exporting ? <Loader2 size={16} className="animate-spin" /> : <FileSpreadsheet size={16} />,
             color:      "bg-bg-card border border-(--border-color) text-t-primary",
             hoverColor: "hover:bg-bg-surface hover:border-(--color-brand)",
             onConfirm:  () => handleExport("csv"),
           },
           {
             label:      exporting ? "Preparing…" : "PDF",
-            icon:       <FileText size={16} />,
+            icon:       exporting ? <Loader2 size={16} className="animate-spin" /> : <FileText size={16} />,
             color:      "bg-bg-card border border-(--border-color) text-t-primary",
             hoverColor: "hover:bg-bg-surface hover:border-(--color-brand)",
             onConfirm:  () => handleExport("pdf"),
@@ -306,10 +314,11 @@ const ModuleDashboard: React.FC<Props> = ({
           <div className="flex items-center gap-2">
             <IconButton
               label="Refresh"
-              onClick={() => moduleDataQuery.refetch()}
+              onClick={handleRefresh}
               disabled={moduleDataQuery.isFetching}
+              loading={isRefreshing}
             >
-              <RefreshCw size={16} className={isRefreshing ? "animate-spin" : ""} />
+              <RefreshCw size={16} className={isRefreshingQuery ? "animate-spin" : ""} />
             </IconButton>
             {isAdmin && (
               <IconButton

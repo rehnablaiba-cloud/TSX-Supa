@@ -1,6 +1,6 @@
 // src/components/Dashboard/ModuleCard.tsx
-import React from "react";
-import { Lock, FlaskConical, Check, X, Clock, Layers } from "lucide-react";
+import React, { useState } from "react";
+import { Lock, FlaskConical, Check, X, Clock, Layers, Loader2 } from "lucide-react";
 import type { DashboardModuleSummary } from "../../lib/hooks";
 
 interface ModuleCardProps {
@@ -149,6 +149,7 @@ class CardErrorBoundary extends React.Component<CardEBProps, CardEBState> {
 const ModuleCardInner: React.FC<ModuleCardProps> = ({
   module, myLockCount, otherLockCount, cardStyle, onClick,
 }) => {
+  const [isNavigating, setIsNavigating] = useState(false);
   const { pass, fail, pending, total, test_count } = module;
 
   const { passRate, failPct, pendingPct } = distributePercentages(pass, fail, pending, total);
@@ -162,11 +163,16 @@ const ModuleCardInner: React.FC<ModuleCardProps> = ({
   return (
     <button
       type="button"
-      onClick={onClick}
+      onClick={async () => {
+        if (isNavigating) return;
+        setIsNavigating(true);
+        try { await onClick(); } finally { setIsNavigating(false); }
+      }}
+      disabled={isNavigating}
       className="card p-3 text-left hover:border-c-brand/50 hover:shadow-xl
         transition-[box-shadow,border-color,transform] duration-300 cursor-pointer group
         focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-c-brand/50
-        focus-visible:ring-offset-1"
+        focus-visible:ring-offset-1 disabled:opacity-60 disabled:cursor-wait"
       style={cardStyle}
     >
       <span className="flex items-start gap-2 mb-2.5 w-full">

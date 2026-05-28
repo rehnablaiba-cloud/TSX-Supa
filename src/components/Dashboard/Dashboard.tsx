@@ -20,6 +20,7 @@ import {
   FileDown,
   FileSpreadsheet,
   RefreshCw,
+  Loader2,
 } from "lucide-react";
 import {
   exportDashboardCSV,
@@ -91,10 +92,11 @@ const IconButton: React.FC<{
   label: string;
   onClick: () => void;
   disabled?: boolean;
+  loading?: boolean;
   children: React.ReactNode;
-}> = ({ label, onClick, disabled, children }) => (
-  <button onClick={onClick} disabled={disabled} className={ICON_BTN_BASE}>
-    {children}
+}> = ({ label, onClick, disabled, loading, children }) => (
+  <button onClick={onClick} disabled={disabled || loading} className={ICON_BTN_BASE}>
+    {loading ? <Loader2 size={16} className="animate-spin" /> : children}
     <span
       className="pointer-events-none absolute top-full left-1/2 -translate-x-1/2 mt-2
         px-2 py-1 text-xs font-medium whitespace-nowrap rounded-md z-20
@@ -133,6 +135,8 @@ const Dashboard: React.FC<Props> = ({ onNavigate }) => {
 
   const [showExportModal, setShowExportModal] = useState(false);
   const [activeChart, setActiveChart]         = useState<ChartTab>("bar");
+  const [isExporting, setIsExporting]         = useState(false);
+  const [isRefreshing, setIsRefreshing]       = useState(false);
 
   const gridRef         = useRef<HTMLDivElement>(null);
   const entranceDoneRef = useRef(false);
@@ -206,13 +210,26 @@ const Dashboard: React.FC<Props> = ({ onNavigate }) => {
   );
 
   // ── Export ────────────────────────────────────────────────────────────────
-  const handleExportCSV  = useCallback(() => exportDashboardCSV(modules),  [modules]);
-  const handleExportPDF  = useCallback(() => exportDashboardPDF(modules),  [modules]);
-  const handleExportDOCX = useCallback(() => exportDashboardDocx(modules), [modules]);
+  const handleExportCSV  = useCallback(async () => {
+    setIsExporting(true);
+    try { await exportDashboardCSV(modules); } finally { setIsExporting(false); setShowExportModal(false); }
+  }, [modules]);
+  const handleExportPDF  = useCallback(async () => {
+    setIsExporting(true);
+    try { await exportDashboardPDF(modules); } finally { setIsExporting(false); setShowExportModal(false); }
+  }, [modules]);
+  const handleExportDOCX = useCallback(async () => {
+    setIsExporting(true);
+    try { await exportDashboardDocx(modules); } finally { setIsExporting(false); setShowExportModal(false); }
+  }, [modules]);
+
+  const handleRefresh = useCallback(async () => {
+    setIsRefreshing(true);
+    try { await summariesQuery.refetch(); } finally { setIsRefreshing(false); }
+  }, [summariesQuery]);
 
   // ── Loading / error states ────────────────────────────────────────────────
   const isInitialLoad = summariesQuery.isLoading;
-  const isRefreshing  = summariesQuery.isFetching && !isInitialLoad;
   const hasAnyLocks   = activeLocks.length > 0 || otherLockedModules.size > 0;
 
   if (summariesQuery.isError)
@@ -254,23 +271,22 @@ const Dashboard: React.FC<Props> = ({ onNavigate }) => {
         stats={globalStats}
         options={[
           {
-            // Fix 1: standardise to semantic Tailwind class names (was bg-(--bg-card) arbitrary syntax)
-            label:      "CSV",
-            icon:       <FileSpreadsheet size={16} />,
+            label:      isExporting ? "Preparing…" : "CSV",
+            icon:       isExporting ? <Loader2 size={16} className="animate-spin" /> : <FileSpreadsheet size={16} />,
             color:      "bg-bg-card border border-(--border-color) text-t-primary",
             hoverColor: "hover:bg-bg-surface hover:border-(--color-brand)",
             onConfirm:  handleExportCSV,
           },
           {
-            label:      "PDF",
-            icon:       <FileText size={16} />,
+            label:      isExporting ? "Preparing…" : "PDF",
+            icon:       isExporting ? <Loader2 size={16} className="animate-spin" /> : <FileText size={16} />,
             color:      "bg-bg-card border border-(--border-color) text-t-primary",
             hoverColor: "hover:bg-bg-surface hover:border-(--color-brand)",
             onConfirm:  handleExportPDF,
           },
           {
-            label:      "DOCX",
-            icon:       <FileDown size={16} />,
+            label:      isExporting ? "Preparing…" : "DOCX",
+            icon:       isExporting ? <Loader2 size={16} className="animate-spin" /> : <FileDown size={16} />,
             color:      "bg-bg-card border border-(--border-color) text-t-primary",
             hoverColor: "hover:bg-bg-surface hover:border-(--color-brand)",
             onConfirm:  handleExportDOCX,
@@ -289,18 +305,14 @@ const Dashboard: React.FC<Props> = ({ onNavigate }) => {
           </p>
         </div>
 
-        {/* Fix 2: both buttons are now icon-only, square (p-2, size={16}),
-            with a hover tooltip overlay instead of visible text/title attr    */}
         <div className="flex items-center gap-2">
           <IconButton
             label="Refresh"
-            onClick={() => summariesQuery.refetch()}
+            onClick={handleRefresh}
             disabled={summariesQuery.isFetching}
+            loading={isRefreshing}
           >
-            <RefreshCw
-              size={16}
-              style={{ animation: isRefreshing ? "refreshSpin 0.8s linear infinite" : "none" }}
-            />
+            <RefreshCw size={16} />
           </IconButton>
 
           <IconButton
@@ -340,7 +352,6 @@ const Dashboard: React.FC<Props> = ({ onNavigate }) => {
                   className="px-3 py-1 text-xs font-semibold rounded-md transition-all"
                   style={
                     activeChart === tab.key
-                      // Fix 3: active tab text was hardcoded #fff — use CSS var
                       ? { background: "var(--color-brand)", color: "var(--text-on-brand)" }
                       : { color: "var(--text-muted)" }
                   }
@@ -366,7 +377,6 @@ const Dashboard: React.FC<Props> = ({ onNavigate }) => {
                     {
                       label: "Pending",
                       value: globalStats[0].value - globalStats[1].value - globalStats[2].value,
-                      // Fix 4: was var(--text-muted) — use semantic data color token
                       color: "var(--color-pending)",
                     },
                   ].map((stat) => (
@@ -410,8 +420,6 @@ const Dashboard: React.FC<Props> = ({ onNavigate }) => {
             const myOnly    = myLockCount > 0 && otherLockCount === 0;
             const otherOnly = otherLockCount > 0 && myLockCount === 0;
 
-            // Fix 5: hasBoth and otherOnly now carry matching border + background
-            // so all three lock states have equal visual treatment
             const cardStyle: React.CSSProperties = hasBoth
               ? {
                   border:     "1.5px solid rgba(var(--neon-cyan),0.55)",
@@ -444,7 +452,6 @@ const Dashboard: React.FC<Props> = ({ onNavigate }) => {
             );
           })}
 
-          {/* Fix 6: col-span-3 → col-span-full (grid is 1/2/3 cols depending on breakpoint) */}
           {modules.length === 0 && (
             <div className="col-span-full text-center text-t-muted py-20">
               No modules yet.

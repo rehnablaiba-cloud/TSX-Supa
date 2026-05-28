@@ -1,5 +1,5 @@
 // src/components/ModuleDashboard/TestCard.tsx
-import React from "react";
+import React, { useState } from "react";
 import {
   Lock,
   Unlock,
@@ -11,6 +11,7 @@ import {
   X,
   Clock,
   Layers,
+  Loader2,
 } from "lucide-react";
 import { useCountUp } from "../../hooks/useCountUp";
 import type { ActiveRevision, LockRow, ModuleTestRow } from "../../lib/hooks";
@@ -152,6 +153,9 @@ const TestCardInner: React.FC<TestCardProps> = ({
   onExecute, onViewReport, onForceRelease,
 }) => {
   const { pass, fail, pending, total } = mt;
+  const [isExecuting, setIsExecuting] = useState(false);
+  const [isViewing, setIsViewing] = useState(false);
+  const [isReleasing, setIsReleasing] = useState(false);
 
   const { passRate, failPct, pendingPct } = distributePercentages(pass, fail, pending, total);
 
@@ -218,14 +222,17 @@ const TestCardInner: React.FC<TestCardProps> = ({
               <span className="opacity-65 mx-0.5">|</span>
               <button
                 type="button"
-                onClick={(e) => {
+                onClick={async (e) => {
                   e.stopPropagation();
-                  onForceRelease(mt.id, lock.locked_by_name);
+                  if (isReleasing) return;
+                  setIsReleasing(true);
+                  try { await onForceRelease(mt.id, lock.locked_by_name); } finally { setIsReleasing(false); }
                 }}
-                className="flex items-center gap-1 text-[11px] font-bold rounded-md px-1.5 py-0.5 transition-colors text-[var(--color-fail)] bg-[color-mix(in_srgb,var(--color-fail)_10%,transparent)] border border-[color-mix(in_srgb,var(--color-fail)_30%,transparent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-fail)]/50 focus-visible:ring-offset-1"
+                disabled={isReleasing}
+                className="flex items-center gap-1 text-[11px] font-bold rounded-md px-1.5 py-0.5 transition-colors text-[var(--color-fail)] bg-[color-mix(in_srgb,var(--color-fail)_10%,transparent)] border border-[color-mix(in_srgb,var(--color-fail)_30%,transparent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-fail)]/50 focus-visible:ring-offset-1 disabled:opacity-40 disabled:cursor-not-allowed"
               >
-                <Unlock size={10} color="var(--color-fail)" />
-                Release
+                {isReleasing ? <Loader2 size={10} className="animate-spin" /> : <Unlock size={10} color="var(--color-fail)" />}
+                {isReleasing ? "Releasing…" : "Release"}
               </button>
             </>
           )}
@@ -273,28 +280,42 @@ const TestCardInner: React.FC<TestCardProps> = ({
         <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
-            onClick={() => onViewReport(mt.id)}
-            disabled={isOtherLock}
+            onClick={async () => {
+              if (isViewing) return;
+              setIsViewing(true);
+              try { await onViewReport(mt.id); } finally { setIsViewing(false); }
+            }}
+            disabled={isOtherLock || isViewing}
             className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-colors bg-bg-card hover:bg-bg-surface border border-(--border-color) text-t-secondary hover:text-t-primary disabled:opacity-30 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-c-brand/50 focus-visible:ring-offset-1"
           >
-            <ChevronRight size={12} color="var(--text-secondary)" />
-            Report
+            {isViewing ? <Loader2 size={12} className="animate-spin" /> : <ChevronRight size={12} color="var(--text-secondary)" />}
+            {isViewing ? "Loading…" : "Report"}
           </button>
 
           {isCompleted ? (
             <button
               type="button"
-              onClick={() => onExecute(mt.id)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors bg-c-brand hover:bg-c-brand-hover text-(--bg-surface) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-c-brand/50 focus-visible:ring-offset-1"
+              onClick={async () => {
+                if (isExecuting) return;
+                setIsExecuting(true);
+                try { await onExecute(mt.id); } finally { setIsExecuting(false); }
+              }}
+              disabled={isExecuting}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors bg-c-brand hover:bg-c-brand-hover text-(--bg-surface) disabled:opacity-40 disabled:cursor-wait focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-c-brand/50 focus-visible:ring-offset-1"
             >
-              <Eye size={12} color="var(--bg-surface)" />
-              View
+              {isExecuting ? <Loader2 size={12} className="animate-spin" /> : <Eye size={12} color="var(--bg-surface)" />}
+              {isExecuting ? "Loading…" : "View"}
             </button>
           ) : isMyLock ? (
             <button
               type="button"
-              onClick={() => onExecute(mt.id)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all text-black focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-my-lock)]/50 focus-visible:ring-offset-1"
+              onClick={async () => {
+                if (isExecuting) return;
+                setIsExecuting(true);
+                try { await onExecute(mt.id); } finally { setIsExecuting(false); }
+              }}
+              disabled={isExecuting}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all text-black disabled:opacity-40 disabled:cursor-wait focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-my-lock)]/50 focus-visible:ring-offset-1"
               style={{
                 background: "var(--color-my-lock)",
                 boxShadow:  "0 0 14px 3px rgba(var(--neon-cyan), 0.40)",
@@ -302,18 +323,22 @@ const TestCardInner: React.FC<TestCardProps> = ({
               onMouseEnter={(e) => { e.currentTarget.style.boxShadow = "0 0 20px 5px rgba(var(--neon-cyan), 0.55)"; }}
               onMouseLeave={(e) => { e.currentTarget.style.boxShadow = "0 0 14px 3px rgba(var(--neon-cyan), 0.40)"; }}
             >
-              <RotateCcw size={12} color="#000000" />
-              Resume
+              {isExecuting ? <Loader2 size={12} className="animate-spin text-black" /> : <RotateCcw size={12} color="#000000" />}
+              {isExecuting ? "Loading…" : "Resume"}
             </button>
           ) : (
             <button
               type="button"
-              onClick={() => onExecute(mt.id)}
-              disabled={isOtherLock}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors bg-c-brand hover:bg-c-brand-hover text-(--bg-surface) disabled:opacity-30 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-c-brand/50 focus-visible:ring-offset-1"
+              onClick={async () => {
+                if (isExecuting) return;
+                setIsExecuting(true);
+                try { await onExecute(mt.id); } finally { setIsExecuting(false); }
+              }}
+              disabled={isOtherLock || isExecuting}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors bg-c-brand hover:bg-c-brand-hover text-(--bg-surface) disabled:opacity-30 disabled:cursor-wait focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-c-brand/50 focus-visible:ring-offset-1"
             >
-              <Play size={12} color="var(--bg-surface)" />
-              Execute
+              {isExecuting ? <Loader2 size={12} className="animate-spin" /> : <Play size={12} color="var(--bg-surface)" />}
+              {isExecuting ? "Loading…" : "Execute"}
             </button>
           )}
         </div>
