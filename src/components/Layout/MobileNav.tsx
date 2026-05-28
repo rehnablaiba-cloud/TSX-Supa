@@ -228,7 +228,7 @@ const MobileNav: React.FC<Props> = ({ activePage, onNavigate }) => {
       {/* More tray */}
       <div
         ref={moreRef}
-        className="fixed left-1/2 -translate-x-1/2 z-[70] md:hidden glass-frost p-3"
+        className="fixed left-1/2 -translate-x-1/2 z-[70] md:hidden glass-frost p-3 flex flex-col"
         style={{
           bottom: "calc(76px + env(safe-area-inset-bottom, 0px))",
           width: "calc(100% - 32px)",
@@ -258,6 +258,12 @@ const MobileNav: React.FC<Props> = ({ activePage, onNavigate }) => {
             <span className={trayLabel}>
               {theme === "dark" ? "Light" : "Dark"}
             </span>
+          </button>
+
+          {/* Theme Editor — available to all users */}
+          <button onClick={() => { setModal("theme");       setMoreOpen(false); }} className={trayBtn} style={{ width: 72 }}>
+            <div className={trayIcon} style={trayIconBg}><span className="text-t-secondary"><Palette size={16} /></span></div>
+            <span className={trayLabel}>Theme</span>
           </button>
 
           {isAdmin && (
@@ -303,12 +309,6 @@ const MobileNav: React.FC<Props> = ({ activePage, onNavigate }) => {
                 <div className={trayIcon} style={trayIconBg}><span className="text-t-secondary"><CloudUpload size={16} /></span></div>
                 <span className={trayLabel}>R2</span>
               </button>
-
-              {/* Theme Editor */}
-              <button onClick={() => { setModal("theme");       setMoreOpen(false); }} className={trayBtn} style={{ width: 72 }}>
-                <div className={trayIcon} style={trayIconBg}><span className="text-t-secondary"><Palette size={16} /></span></div>
-                <span className={trayLabel}>Theme</span>
-              </button>
             </>
           )}
 
@@ -332,7 +332,7 @@ const MobileNav: React.FC<Props> = ({ activePage, onNavigate }) => {
 
         {/* ── Build badge — admin only, tray footer ─────────────────────────── */}
         {isAdmin && (
-          <div className="mt-3 pt-2.5 border-t border-white/5 flex items-center justify-center gap-2">
+          <div className="mt-auto pt-2.5 border-t border-white/5 flex items-center justify-center gap-2">
             {BUILD_SHA !== "local" ? (
               <>
                 {/* pulsing green dot */}
