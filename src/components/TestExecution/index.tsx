@@ -61,7 +61,15 @@ const PrimaryIconButton: React.FC<{
       disabled:opacity-40 disabled:cursor-not-allowed group shadow-sm overflow-hidden"
   >
     {pulse && !loading && (
-      <span className="absolute inset-0 rounded-lg animate-ping bg-(--color-brand) opacity-20" />
+      <span 
+        className="absolute inset-[-2px] rounded-lg" 
+        style={{
+          background: "transparent",
+          border: "2px solid var(--color-brand)",
+          opacity: 0.6,
+          animation: "btnPulse 1.5s cubic-bezier(0.4, 0, 0.6, 1) infinite",
+        }}
+      />
     )}
     {loading ? <Loader2 size={16} className="animate-spin" /> : children}
     <span
@@ -78,6 +86,19 @@ const PrimaryIconButton: React.FC<{
 // ─── Component ──────────────────────────────────────────────────────────────
 
 const TestExecution: React.FC<Props> = ({ module_name, initialmodule_test_id, isAdmin = false, onBack }) => {
+  // Inject pulse animation keyframes
+  useEffect(() => {
+    const style = document.createElement("style");
+    style.textContent = `
+      @keyframes btnPulse {
+        0%, 100% { transform: scale(1); opacity: 0.5; }
+        50% { transform: scale(1.2); opacity: 0.15; }
+      }
+    `;
+    document.head.appendChild(style);
+    return () => { document.head.removeChild(style); };
+  }, []);
+
   const ctrl = useExecutionController({ module_name, currentMtId: initialmodule_test_id, isAdmin, onBack });
 
   const {
@@ -184,7 +205,18 @@ const TestExecution: React.FC<Props> = ({ module_name, initialmodule_test_id, is
   if (isLockedByOther) {
     return (
       <div className="flex flex-col" style={{ height: "100dvh" }}>
-        <Topbar title={currentTest?.name ?? "Test Execution"} subtitle={module_name} onBack={onBack} />
+        <Topbar 
+            title={currentTest?.name ?? "Test Execution"} 
+            subtitle={(() => {
+              if (!currentRevision) return module_name;
+              const rev = currentRevision as any;
+              const revStr = typeof currentRevision === "string" 
+                ? currentRevision 
+                : rev?.revision ?? rev?.revision_no ?? rev?.name ?? rev?.version ?? rev?.tag ?? "";
+              return revStr ? `${module_name} · Rev ${revStr}` : module_name;
+            })()}
+            onBack={onBack} 
+          />
         <LockedScreen locked_by_name={lockRecord!.locked_by_name} test_name={currentTest?.name ?? "this test"} onBack={onBack} />
         {isAdmin && (
           <div className="p-4 flex justify-center">
@@ -224,7 +256,14 @@ const TestExecution: React.FC<Props> = ({ module_name, initialmodule_test_id, is
         <div className="shrink-0">
           <Topbar
             title={currentTest ? `${currentTest.serial_no}. ${currentTest.name}` : "Test Execution"}
-            subtitle={currentRevision ? `${module_name} · Rev ${typeof currentRevision === "string" ? currentRevision : (currentRevision as any).revision_no ?? (currentRevision as any).name ?? ""}` : module_name}
+            subtitle={(() => {
+              if (!currentRevision) return module_name;
+              const rev = currentRevision as any;
+              const revStr = typeof currentRevision === "string" 
+                ? currentRevision 
+                : rev?.revision ?? rev?.revision_no ?? rev?.name ?? rev?.version ?? rev?.tag ?? "";
+              return revStr ? `${module_name} · Rev ${revStr}` : module_name;
+            })()}
             onBack={onBack}
             actions={
               <div className="flex items-center gap-2">
