@@ -175,8 +175,9 @@ const AppInner: React.FC = () => {
     );
   }
 
+  if (showReset) return <ResetPasswordPage onDone={() => setShowReset(false)} />;
+
   if (!isAuthenticated) {
-    if (showReset) return <ResetPasswordPage onDone={() => setShowReset(false)} />;
     return showSignup
       ? <SignupPage onBack={() => setShowSignup(false)} />
       : <LoginPage onRequestAccess={() => setShowSignup(true)} />;

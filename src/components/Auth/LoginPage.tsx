@@ -197,7 +197,7 @@ const LoginPage: React.FC<LoginPageProps> = ({ onRequestAccess }) => {
     try {
       const { error: resetError } = await supabase.auth.resetPasswordForEmail(
         forgotEmail.trim(),
-        { redirectTo: `${window.location.origin}/reset-password` }
+        { redirectTo: window.location.origin }
       );
       if (resetError) throw resetError;
       setForgotSent(true);
