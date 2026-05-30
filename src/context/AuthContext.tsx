@@ -19,21 +19,31 @@ interface AuthCtx {
 const Ctx = createContext<AuthCtx>({} as AuthCtx);
 
 // ── Profile loader ─────────────────────────────────────────────────────────────
-// Returns null for two cases that must both terminate the session:
-//   • disabled   — legacy hard-disable flag
-//   • is_blocked — admin-managed block (set via UsersPage toggle / block-all RPC)
-// handleSession treats null as "sign out immediately", so no extra branching needed.
+// Returns null for any case that must terminate the session:
+//   • disabled        — legacy hard-disable flag
+//   • is_blocked      — admin-managed block (set via UsersPanel toggle)
+//   • status=pending  — account not yet approved by admin
+//   • status=rejected — account request was declined
+//
+// handleSession treats null as "sign out immediately".
+// LoginPage independently shows a user-readable reason BEFORE this fires,
+// so the UX is informative even though both paths call signOut().
 const loadProfile = async (
   user_id: string,
   email: string
 ): Promise<AuthUser | null> => {
   const { data } = await supabase
     .from("profiles")
-    .select("display_name, role, disabled, is_blocked")
+    .select("display_name, role, disabled, is_blocked, status")
     .eq("id", user_id)
     .single();
 
+  // Hard gates — any of these returns null → session is terminated
   if (data?.disabled || data?.is_blocked) return null;
+
+  // Status gate — null status means pre-migration row (treat as approved)
+  const status = data?.status ?? "approved";
+  if (status !== "approved") return null;
 
   return {
     id: user_id,
@@ -74,11 +84,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   // isLoading stays true until loadProfile resolves — the spinner covers the
   // gap so there is no visible flash.
   //
-  // NOTE on is_blocked: loadProfile returns null for both disabled and
-  // is_blocked accounts. handleSession signs out on null, so a blocked user
-  // never reaches the app regardless of how the session was established.
-  // The LoginPage additionally shows a specific "blocked" error message via
-  // its own post-signIn check, but this is the authoritative enforcement layer.
+  // NOTE on is_blocked / status: loadProfile returns null for disabled,
+  // is_blocked, pending, and rejected accounts. handleSession signs out on
+  // null, so these users never reach the app regardless of how the session
+  // was established. LoginPage shows a specific readable message for each case
+  // via its own post-signIn profile check, but this is the authoritative
+  // enforcement layer.
   const handleSession = async (sessionUser: {
     id: string;
     email?: string | null;

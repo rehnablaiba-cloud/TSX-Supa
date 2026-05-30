@@ -1,21 +1,31 @@
 import React, { useLayoutEffect, useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { useTheme } from "../../context/ThemeContext";
 import { supabase } from "../../supabase";
 import gsap from "gsap";
 import Spinner from "../UI/Spinner";
-import { TrainFront, Eye, EyeOff } from "lucide-react";
+import { TrainFront, Eye, EyeOff, ArrowLeft, Mail } from "lucide-react";
 
 const MAX_ATTEMPTS = 5; // single source of truth — match your DB cap
 
+type View = "login" | "forgot";
+
 const LoginPage: React.FC = () => {
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+  // ── Login state ─────────────────────────────────────────────────────────────
+  const [view, setView]               = useState<View>("login");
+  const [email, setEmail]             = useState("");
+  const [password, setPassword]       = useState("");
   const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
-  const [remaining, setRemaining] = useState<number | null>(null);
+  const [error, setError]             = useState("");
+  const [loading, setLoading]         = useState(false);
+  const [remaining, setRemaining]     = useState<number | null>(null);
   const [blockedUntil, setBlockedUntil] = useState<Date | null>(null);
+
+  // ── Forgot-password state ───────────────────────────────────────────────────
+  const [forgotEmail, setForgotEmail]   = useState("");
+  const [forgotLoading, setForgotLoading] = useState(false);
+  const [forgotSent, setForgotSent]     = useState(false);
 
   const cardRef = useRef<HTMLDivElement>(null);
   const { signIn } = useAuth();
@@ -31,6 +41,17 @@ const LoginPage: React.FC = () => {
     });
     return () => ctx.revert();
   }, []);
+
+  // Animate card on view switch
+  useEffect(() => {
+    if (!cardRef.current) return;
+    gsap.fromTo(
+      cardRef.current,
+      { opacity: 0.4, x: view === "forgot" ? 20 : -20 },
+      { opacity: 1, x: 0, duration: 0.35, ease: "power2.out" }
+    );
+    setError("");
+  }, [view]);
 
   // Ticks every second so button + error both count down live
   useEffect(() => {
@@ -55,6 +76,7 @@ const LoginPage: React.FC = () => {
     return Math.max(0, Math.ceil((blockedUntil.getTime() - Date.now()) / 1000));
   };
 
+  // ── Login submit ─────────────────────────────────────────────────────────────
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
@@ -106,25 +128,43 @@ const LoginPage: React.FC = () => {
             : `Invalid email or password. ${gate.remaining} attempts remaining.`
         );
       } else {
-        // ── Step 3: admin-managed block check ──────────────────────────────
-        // Fetch the profile immediately after auth succeeds.
-        // If an admin has blocked this account, sign back out and show a
-        // clear message — the session is never surfaced to the rest of the app.
+        // ── Step 3: account status check ──────────────────────────────────
+        // Fetch the profile immediately after auth succeeds and check both
+        // the admin-managed block flag AND the approval status.
+        // AuthContext also enforces this in handleSession, but we check here
+        // too so we can show a specific, readable error message.
+        const { data: { user: authUser } } = await supabase.auth.getUser();
+        const userId = authUser?.id ?? "";
+
         const { data: profile, error: profileError } = await supabase
           .from("profiles")
-          .select("is_blocked")
-          .eq("id", (await supabase.auth.getUser()).data.user?.id ?? "")
+          .select("is_blocked, status")
+          .eq("id", userId)
           .single();
 
         if (profileError) {
           // Profile fetch failed — still let them in rather than locking out
-          // on a transient DB error. Silent failure is preferable here.
+          // on a transient DB error. AuthContext will re-enforce on load.
           console.warn("Could not verify account status:", profileError.message);
         } else if (profile?.is_blocked) {
-          // Sign the session back out immediately — nothing else in the app
-          // will mount because the auth state change hasn't propagated yet.
           await supabase.auth.signOut();
           setError("Your account has been blocked. Please contact an administrator.");
+          setLoading(false);
+          return;
+        } else if (profile?.status === "pending") {
+          // Credentials are correct but account awaits admin approval.
+          // Sign back out — they can't access the app yet.
+          await supabase.auth.signOut();
+          setError(
+            "Your account is pending admin approval. You'll receive access once an admin reviews your request."
+          );
+          setLoading(false);
+          return;
+        } else if (profile?.status === "rejected") {
+          await supabase.auth.signOut();
+          setError(
+            "Your account request was not approved. Please contact an administrator for assistance."
+          );
           setLoading(false);
           return;
         }
@@ -141,6 +181,48 @@ const LoginPage: React.FC = () => {
 
     setLoading(false);
   };
+
+  // ── Forgot password submit ───────────────────────────────────────────────────
+  const handleForgotPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!forgotEmail.trim()) {
+      setError("Please enter your email address.");
+      return;
+    }
+    setForgotLoading(true);
+    setError("");
+    try {
+      const { error: resetError } = await supabase.auth.resetPasswordForEmail(
+        forgotEmail.trim(),
+        { redirectTo: `${window.location.origin}/reset-password` }
+      );
+      if (resetError) throw resetError;
+      setForgotSent(true);
+    } catch (e: any) {
+      setError(e?.message ?? "Failed to send reset email. Please try again.");
+    }
+    setForgotLoading(false);
+  };
+
+  // ── Shared error box ─────────────────────────────────────────────────────────
+  const ErrorBox = () => (
+    <div
+      className={`overflow-hidden transition-all duration-300 ease-in-out ${
+        error ? "max-h-24 opacity-100" : "max-h-0 opacity-0"
+      }`}
+    >
+      <div
+        className="text-sm px-4 py-3 rounded-xl"
+        style={{
+          background: "color-mix(in srgb, var(--color-fail) 10%, transparent)",
+          border: "1px solid color-mix(in srgb, var(--color-fail) 30%, transparent)",
+          color: "var(--color-fail)",
+        }}
+      >
+        {error}
+      </div>
+    </div>
+  );
 
   return (
     <div className="grad-bg min-h-screen flex items-center justify-center p-4">
@@ -160,7 +242,7 @@ const LoginPage: React.FC = () => {
           }`}
         />
 
-        {/* Header */}
+        {/* ── Header ─────────────────────────────────────────────────────── */}
         <div className="flex flex-col items-center mb-8">
           <div
             className="w-14 h-14 rounded-2xl flex items-center justify-center mb-3"
@@ -170,96 +252,190 @@ const LoginPage: React.FC = () => {
           </div>
           <h1 className="text-2xl font-bold text-t-primary">TestPro</h1>
           <p className="text-t-muted text-sm mt-1">
-            Test Execution Management System
+            {view === "login"
+              ? "Test Execution Management System"
+              : "Password Reset"}
           </p>
         </div>
 
-        {/* Form */}
-        <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-          <div>
-            <label className="block text-xs text-t-muted mb-1.5">Email</label>
-            <input
-              type="email"
-              required
-              autoComplete="email"
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@company.com"
-              className="input"
-              disabled={isBlocked}
-            />
-          </div>
-
-          <div>
-            <label className="block text-xs text-t-muted mb-1.5">
-              Password
-            </label>
-            <div className="relative">
+        {/* ══════════════════════════════════════════════════════════════════
+            LOGIN VIEW
+        ══════════════════════════════════════════════════════════════════ */}
+        {view === "login" && (
+          <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+            <div>
+              <label className="block text-xs text-t-muted mb-1.5">Email</label>
               <input
-                type={showPassword ? "text" : "password"}
+                type="email"
                 required
-                autoComplete="current-password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                className="input pr-10"
+                autoComplete="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="you@company.com"
+                className="input"
                 disabled={isBlocked}
               />
+            </div>
+
+            <div>
+              <label className="block text-xs text-t-muted mb-1.5">Password</label>
+              <div className="relative">
+                <input
+                  type={showPassword ? "text" : "password"}
+                  required
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="••••••••"
+                  className="input pr-10"
+                  disabled={isBlocked}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((p) => !p)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-t-muted hover:text-t-primary transition"
+                  tabIndex={-1}
+                >
+                  {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                </button>
+              </div>
+            </div>
+
+            {/* Forgot password link */}
+            <div className="flex justify-end -mt-1">
               <button
                 type="button"
-                onClick={() => setShowPassword((p) => !p)}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-t-muted hover:text-t-primary transition"
-                tabIndex={-1}
+                onClick={() => setView("forgot")}
+                className="text-xs text-t-muted hover:text-c-brand transition-colors"
               >
-                {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                Forgot password?
               </button>
             </div>
-          </div>
 
-          {remaining !== null &&
-            remaining < MAX_ATTEMPTS &&
-            remaining > 0 &&
-            !isBlocked && (
-              <p className="text-[11px] text-t-muted">
-                {remaining} attempt{remaining !== 1 ? "s" : ""} remaining
-              </p>
-            )}
+            {remaining !== null &&
+              remaining < MAX_ATTEMPTS &&
+              remaining > 0 &&
+              !isBlocked && (
+                <p className="text-[11px] text-t-muted">
+                  {remaining} attempt{remaining !== 1 ? "s" : ""} remaining
+                </p>
+              )}
 
-          <div
-            className={`overflow-hidden transition-all duration-300 ease-in-out ${
-              error ? "max-h-24 opacity-100" : "max-h-0 opacity-0"
-            }`}
-          >
-            <div
-              className="text-sm px-4 py-3 rounded-xl"
-              style={{
-                background:
-                  "color-mix(in srgb, var(--color-fail) 10%, transparent)",
-                border:
-                  "1px solid color-mix(in srgb, var(--color-fail) 30%, transparent)",
-                color: "var(--color-fail)",
-              }}
+            <ErrorBox />
+
+            <button
+              type="submit"
+              disabled={loading || isBlocked}
+              className="btn-primary text-(--bg-surface) flex items-center justify-center gap-2 mt-2 min-h-[48px] disabled:opacity-50 disabled:cursor-not-allowed"
             >
-              {error}
-            </div>
-          </div>
+              {loading ? (
+                <><Spinner size={18} /> Signing in…</>
+              ) : isBlocked ? (
+                `Blocked — ${getBlockedSecondsLeft()}s`
+              ) : (
+                "Sign In"
+              )}
+            </button>
 
-          <button
-            type="submit"
-            disabled={loading || isBlocked}
-            className="btn-primary text-(--bg-surface) flex items-center justify-center gap-2 mt-2 min-h-[48px] disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {loading ? (
-              <>
-                <Spinner size={18} /> Signing in…
-              </>
-            ) : isBlocked ? (
-              `Blocked — ${getBlockedSecondsLeft()}s`
+            {/* Request access footer */}
+            <p className="text-center text-xs text-t-muted mt-1">
+              Don't have an account?{" "}
+              <Link
+                to="/signup"
+                className="text-c-brand hover:underline font-medium"
+              >
+                Request access
+              </Link>
+            </p>
+          </form>
+        )}
+
+        {/* ══════════════════════════════════════════════════════════════════
+            FORGOT PASSWORD VIEW
+        ══════════════════════════════════════════════════════════════════ */}
+        {view === "forgot" && (
+          <div className="flex flex-col gap-4">
+            {forgotSent ? (
+              /* ── Success state ── */
+              <div className="flex flex-col items-center gap-4 py-4 text-center">
+                <div
+                  className="w-12 h-12 rounded-full flex items-center justify-center"
+                  style={{
+                    background:
+                      "color-mix(in srgb, var(--color-pass) 15%, transparent)",
+                    border:
+                      "1px solid color-mix(in srgb, var(--color-pass) 30%, transparent)",
+                  }}
+                >
+                  <Mail size={22} className="text-pass" />
+                </div>
+                <div>
+                  <p className="font-semibold text-t-primary">Check your inbox</p>
+                  <p className="text-sm text-t-muted mt-1">
+                    A password reset link has been sent to{" "}
+                    <span className="text-t-primary font-medium">{forgotEmail}</span>.
+                    <br />
+                    The link expires in 1 hour.
+                  </p>
+                </div>
+                <button
+                  onClick={() => {
+                    setView("login");
+                    setForgotSent(false);
+                    setForgotEmail("");
+                  }}
+                  className="btn-ghost text-sm w-full mt-2"
+                >
+                  Back to Sign In
+                </button>
+              </div>
             ) : (
-              "Sign In"
+              /* ── Email form ── */
+              <form onSubmit={handleForgotPassword} className="flex flex-col gap-4">
+                <p className="text-sm text-t-muted">
+                  Enter the email address associated with your account and we'll
+                  send you a link to reset your password.
+                </p>
+
+                <div>
+                  <label className="block text-xs text-t-muted mb-1.5">Email</label>
+                  <input
+                    type="email"
+                    required
+                    autoFocus
+                    value={forgotEmail}
+                    onChange={(e) => setForgotEmail(e.target.value)}
+                    placeholder="you@company.com"
+                    className="input"
+                  />
+                </div>
+
+                <ErrorBox />
+
+                <button
+                  type="submit"
+                  disabled={forgotLoading}
+                  className="btn-primary text-(--bg-surface) flex items-center justify-center gap-2 min-h-[48px] disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {forgotLoading ? (
+                    <><Spinner size={18} /> Sending…</>
+                  ) : (
+                    "Send Reset Link"
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setView("login")}
+                  className="btn-ghost text-sm flex items-center justify-center gap-1.5"
+                >
+                  <ArrowLeft size={14} />
+                  Back to Sign In
+                </button>
+              </form>
             )}
-          </button>
-        </form>
+          </div>
+        )}
       </div>
     </div>
   );
