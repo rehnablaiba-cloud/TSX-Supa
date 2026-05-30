@@ -25,6 +25,7 @@ import SessionLog from "./components/DevTools/SessionLog";
 import SessionManager from "./components/UI/SessionManager";
 import LoginPage from "./components/Auth/LoginPage";
 import SignupPage from "./components/Auth/SignupPage";
+import ResetPasswordPage from "./components/Auth/ResetPasswordPage";
 import Sidebar from "./components/Layout/Sidebar";
 import MobileNav from "./components/Layout/MobileNav";
 import Spinner from "./components/UI/Spinner";
@@ -72,6 +73,7 @@ const AppInner: React.FC = () => {
   const queryClient = useQueryClient();
 
   const [showSignup, setShowSignup]                   = useState(false);
+  const [showReset, setShowReset]                     = useState(false);
   const [page, setPage]                               = useState<Page>("dashboard");
   const [selectedmodule_name, setSelectedmodule_name] = useState<string | null>(null);
   const [selectedTestId, setSelectedTestId]           = useState<string | null>(null);
@@ -92,6 +94,15 @@ const AppInner: React.FC = () => {
     };
     window.addEventListener("beforeinstallprompt", handler);
     return () => window.removeEventListener("beforeinstallprompt", handler);
+  }, []);
+
+
+  // ── Password recovery detection ─────────────────────────────────────────
+  useEffect(() => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
+      if (event === "PASSWORD_RECOVERY") setShowReset(true);
+    });
+    return () => subscription.unsubscribe();
   }, []);
 
 
@@ -165,6 +176,7 @@ const AppInner: React.FC = () => {
   }
 
   if (!isAuthenticated) {
+    if (showReset) return <ResetPasswordPage onDone={() => setShowReset(false)} />;
     return showSignup
       ? <SignupPage onBack={() => setShowSignup(false)} />
       : <LoginPage onRequestAccess={() => setShowSignup(true)} />;

@@ -7,7 +7,6 @@
 // event = 'PASSWORD_RECOVERY', which this page listens for.
 //
 import React, { useLayoutEffect, useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
 import { useTheme } from "../../context/ThemeContext";
 import { supabase } from "../../supabase";
 import gsap from "gsap";
@@ -16,7 +15,11 @@ import { TrainFront, Eye, EyeOff, CheckCircle2, AlertCircle } from "lucide-react
 
 const MIN_PASSWORD_LENGTH = 8;
 
-const ResetPasswordPage: React.FC = () => {
+interface ResetPasswordPageProps {
+  onDone: () => void;
+}
+
+const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({ onDone }) => {
   const [password, setPassword]       = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword]       = useState(false);
@@ -157,9 +160,13 @@ const ResetPasswordPage: React.FC = () => {
                 Redirecting you to sign in…
               </p>
             </div>
-            <Link to="/" className="btn-primary text-(--bg-surface) w-full text-center py-2.5 text-sm mt-2">
+            <button
+              type="button"
+              onClick={onDone}
+              className="btn-primary text-(--bg-surface) w-full text-center py-2.5 text-sm mt-2"
+            >
               Go to Sign In
-            </Link>
+            </button>
           </div>
         ) : !sessionChecked ? (
           /* ── Waiting for session to be established ── */
@@ -187,12 +194,13 @@ const ResetPasswordPage: React.FC = () => {
                 Please request a new one.
               </p>
             </div>
-            <Link
-              to="/"
+            <button
+              type="button"
+              onClick={onDone}
               className="btn-primary text-(--bg-surface) w-full text-center py-2.5 text-sm mt-2"
             >
               Back to Sign In
-            </Link>
+            </button>
           </div>
         ) : (
           /* ══════════════════════════════════════════════════════════════════
