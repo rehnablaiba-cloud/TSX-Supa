@@ -99,6 +99,15 @@ const AppInner: React.FC = () => {
 
   // ── Password recovery detection ─────────────────────────────────────────
   useEffect(() => {
+    // Detect reused/expired recovery link — Supabase redirects with error hash
+    // e.g. #error=access_denied&error_code=otp_expired&type=recovery
+    // PASSWORD_RECOVERY never fires in this case, so we must detect it manually
+    const hash = new URLSearchParams(window.location.hash.slice(1));
+    if (hash.get("error") && hash.get("type") === "recovery") {
+      setShowReset(true);
+      window.history.replaceState(null, "", window.location.pathname);
+    }
+
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
       if (event === "PASSWORD_RECOVERY") setShowReset(true);
     });

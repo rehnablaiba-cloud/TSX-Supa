@@ -68,6 +68,12 @@ const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({ onDone }) => {
     return () => subscription.unsubscribe();
   }, []);
 
+  // Sign out the recovery session if user abandons the reset
+  const handleBack = async () => {
+    await supabase.auth.signOut();
+    onDone();
+  };
+
   const validate = (): string | null => {
     if (password.length < MIN_PASSWORD_LENGTH)
       return `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`;
@@ -295,6 +301,14 @@ const ResetPasswordPage: React.FC<ResetPasswordPageProps> = ({ onDone }) => {
               ) : (
                 "Set New Password"
               )}
+            </button>
+
+            <button
+              type="button"
+              onClick={handleBack}
+              className="btn-ghost text-sm w-full text-center py-2.5"
+            >
+              Back to Sign In
             </button>
           </form>
         )}
