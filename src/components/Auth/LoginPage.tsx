@@ -1,5 +1,4 @@
 import React, { useLayoutEffect, useEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
 import { useAuth } from "../../context/AuthContext";
 import { useTheme } from "../../context/ThemeContext";
 import { supabase } from "../../supabase";
@@ -11,7 +10,11 @@ const MAX_ATTEMPTS = 5; // single source of truth — match your DB cap
 
 type View = "login" | "forgot";
 
-const LoginPage: React.FC = () => {
+interface LoginPageProps {
+  onRequestAccess: () => void;
+}
+
+const LoginPage: React.FC<LoginPageProps> = ({ onRequestAccess }) => {
   // ── Login state ─────────────────────────────────────────────────────────────
   const [view, setView]               = useState<View>("login");
   const [email, setEmail]             = useState("");
@@ -337,15 +340,15 @@ const LoginPage: React.FC = () => {
               )}
             </button>
 
-            {/* Request access footer */}
             <p className="text-center text-xs text-t-muted mt-1">
               Don't have an account?{" "}
-              <Link
-                to="/signup"
+              <button
+                type="button"
+                onClick={onRequestAccess}
                 className="text-c-brand hover:underline font-medium"
               >
                 Request access
-              </Link>
+              </button>
             </p>
           </form>
         )}

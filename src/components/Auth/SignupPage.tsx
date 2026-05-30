@@ -3,7 +3,6 @@
 //   <Route path="/signup" element={<SignupPage />} />
 //
 import React, { useLayoutEffect, useRef, useState } from "react";
-import { Link } from "react-router-dom";
 import { useTheme } from "../../context/ThemeContext";
 import { supabase } from "../../supabase";
 import gsap from "gsap";
@@ -19,7 +18,11 @@ import type { Role } from "../../types";
 
 const MIN_PASSWORD_LENGTH = 8;
 
-const SignupPage: React.FC = () => {
+interface SignupPageProps {
+  onBack: () => void;
+}
+
+const SignupPage: React.FC<SignupPageProps> = ({ onBack }) => {
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail]             = useState("");
   const [password, setPassword]       = useState("");
@@ -179,12 +182,13 @@ const SignupPage: React.FC = () => {
               </p>
             </div>
 
-            <Link
-              to="/"
+            <button
+              type="button"
+              onClick={onBack}
               className="btn-ghost text-sm w-full text-center mt-1 py-2.5"
             >
               Back to Sign In
-            </Link>
+            </button>
           </div>
         ) : (
           /* ══════════════════════════════════════════════════════════════════
@@ -343,9 +347,13 @@ const SignupPage: React.FC = () => {
 
             <p className="text-center text-xs text-t-muted mt-1">
               Already have an account?{" "}
-              <Link to="/" className="text-c-brand hover:underline font-medium">
+              <button
+                type="button"
+                onClick={onBack}
+                className="text-c-brand hover:underline font-medium"
+              >
                 Sign in
-              </Link>
+              </button>
             </p>
           </form>
         )}

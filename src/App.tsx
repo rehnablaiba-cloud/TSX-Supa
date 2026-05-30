@@ -24,6 +24,7 @@ import AppShell from "./components/AppShell";
 import SessionLog from "./components/DevTools/SessionLog";
 import SessionManager from "./components/UI/SessionManager";
 import LoginPage from "./components/Auth/LoginPage";
+import SignupPage from "./components/Auth/SignupPage";
 import Sidebar from "./components/Layout/Sidebar";
 import MobileNav from "./components/Layout/MobileNav";
 import Spinner from "./components/UI/Spinner";
@@ -70,6 +71,7 @@ const AppInner: React.FC = () => {
   const { log }     = useSessionLog();
   const queryClient = useQueryClient();
 
+  const [showSignup, setShowSignup]                   = useState(false);
   const [page, setPage]                               = useState<Page>("dashboard");
   const [selectedmodule_name, setSelectedmodule_name] = useState<string | null>(null);
   const [selectedTestId, setSelectedTestId]           = useState<string | null>(null);
@@ -162,7 +164,11 @@ const AppInner: React.FC = () => {
     );
   }
 
-  if (!isAuthenticated) return <LoginPage />;
+  if (!isAuthenticated) {
+    return showSignup
+      ? <SignupPage onBack={() => setShowSignup(false)} />
+      : <LoginPage onRequestAccess={() => setShowSignup(true)} />;
+  }
 
 
   // ── Navigation ──────────────────────────────────────────────────────────
