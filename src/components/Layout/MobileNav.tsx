@@ -79,6 +79,9 @@ const MobileNav: React.FC<Props> = ({ activePage, onNavigate }) => {
 
   const isAdmin = user?.role === "admin";
 
+  // Derived avatar initial — same logic as sidebar
+  const avatarLetter = (user?.display_name || user?.email || "U")[0].toUpperCase();
+
   useEffect(() => {
     fetchModuleOptions()
       .then(setModules)
@@ -190,23 +193,27 @@ const MobileNav: React.FC<Props> = ({ activePage, onNavigate }) => {
   const close = () => setModal(null);
 
   const navItems = [
-    { id: "dashboard", label: "Home", icon: <LayoutDashboard size={19} /> },
-    { id: "report", label: "Report", icon: <ClipboardList size={19} /> },
+    { id: "dashboard", label: "Home",   icon: <LayoutDashboard size={19} /> },
+    { id: "report",    label: "Report", icon: <ClipboardList size={19} /> },
     ...(isAdmin
       ? [
-          { id: "users", label: "Users", icon: <Users size={19} /> },
+          { id: "users",     label: "Users", icon: <Users size={19} /> },
           { id: "audit_log", label: "Audit", icon: <ScrollText size={19} /> },
         ]
       : []),
   ];
 
-  const allNavItems = [
-    ...navItems,
+  // ── Build the full nav item list, user avatar anchored in the middle ────────
+  const leftItems  = navItems;
+  const rightItems = [
     ...(modules.length > 0
       ? [{ id: "__module__", label: "Module", icon: <FolderOpen size={19} /> }]
       : []),
     { id: "__more__", label: "More", icon: <MoreHorizontal size={19} /> },
   ];
+  const userItem = { id: "__user__", label: "", icon: null };
+
+  const allNavItems = [...leftItems, userItem, ...rightItems];
 
   /** Shared class for every tray button */
   const trayBtn =
@@ -384,13 +391,54 @@ const MobileNav: React.FC<Props> = ({ activePage, onNavigate }) => {
         <div className="absolute inset-0 rounded-[26px] backdrop-dim -z-10" />
 
         {allNavItems.map((item, i) => {
-          const isActive =
-            item.id === activePage ||
-            (item.id === "__module__" && activePage === "module");
-          const isMore = item.id === "__more__";
+          const isMore   = item.id === "__more__";
           const isModule = item.id === "__module__";
-          const highlighted = isActive || (moreOpen && isMore);
+          const isUser   = item.id === "__user__";
+          const isActive =
+            !isMore && !isUser &&
+            (item.id === activePage ||
+              (item.id === "__module__" && activePage === "module"));
+          const highlighted = isActive || (moreOpen && isMore) || (moreOpen && isUser);
 
+          // ── User avatar button ─────────────────────────────────────────────
+          if (isUser) {
+            return (
+              <button
+                key={item.id}
+                ref={(el) => { itemRefs.current[i] = el; }}
+                onClick={(e: React.MouseEvent<HTMLButtonElement>) => {
+                  e.stopPropagation();
+                  setMoreOpen((p) => !p);
+                }}
+                className="relative flex flex-col items-center justify-center gap-0.5 flex-1 py-2 px-1 rounded-[18px] transition-all duration-200"
+                style={
+                  moreOpen
+                    ? {
+                        background: "color-mix(in srgb, var(--color-brand) 16%, transparent)",
+                        boxShadow: "0 0 14px color-mix(in srgb, var(--color-brand) 22%, transparent)",
+                      }
+                    : undefined
+                }
+              >
+                {/* Avatar circle — mirrors sidebar exactly */}
+                <div
+                  className="w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-bold text-t-primary transition-all duration-200 shrink-0"
+                  style={{
+                    background: moreOpen
+                      ? "var(--color-brand)"
+                      : "color-mix(in srgb, var(--color-brand) 55%, transparent)",
+                    boxShadow: moreOpen
+                      ? "0 0 10px color-mix(in srgb, var(--color-brand) 40%, transparent)"
+                      : undefined,
+                  }}
+                >
+                  {avatarLetter}
+                </div>
+              </button>
+            );
+          }
+
+          // ── Standard nav button ────────────────────────────────────────────
           return (
             <button
               key={item.id}
