@@ -195,7 +195,7 @@ const MobileNav: React.FC<Props> = ({ activePage, onNavigate }) => {
     ...(isAdmin
       ? [
           { id: "users", label: "Users", icon: <Users size={19} /> },
-          { id: "auditlog", label: "Audit", icon: <ScrollText size={19} /> },
+          { id: "audit_log", label: "Audit", icon: <ScrollText size={19} /> },
         ]
       : []),
   ];
