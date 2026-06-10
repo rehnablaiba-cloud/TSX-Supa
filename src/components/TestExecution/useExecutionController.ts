@@ -493,7 +493,7 @@ export function useExecutionController({ module_name, currentMtId, isAdmin, onBa
     if (u && isVisible && !lockSkippedRef.current) {
       releaseLockMutation.mutate({ module_test_id: currentMtId, user_id: u.id });
       clearActiveLock();
-      insertTestFinished(module_name, currentTest?.name ?? "Unknown", u.display_name ?? u.email ?? "User", "pending");
+      insertTestFinished(module_name, currentTest?.name ?? "Unknown", u.display_name ?? u.email ?? "User");
     }
     addToast(`Test "${currentTest?.name}" completed!`, "success");
     onBack();
