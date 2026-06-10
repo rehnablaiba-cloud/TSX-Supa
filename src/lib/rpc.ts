@@ -249,7 +249,6 @@ export type AuditLog = {
   module_name:  string;
   test_name:    string;
   display_name: string;
-  result:       "pass" | "fail" | "pending" | null;
   created_at:   string;
 };
 
@@ -335,9 +334,6 @@ function assertAdmin(): Promise<void> {
 /**
  * All tests in a module with their test metadata.
  * Source: Supabase — module_tests is dynamic (is_visible can change).
- *
- * Cache key: ['moduleTests', module_name]
- * staleTime: 2 min  |  gcTime: 30 min
  */
 export function getModuleTests(
   module_name: string
@@ -358,12 +354,6 @@ export function getModuleTests(
 /**
  * Active revision for each test in serialNos.
  * Source: R2 (revisions/all.json) — revisions are static once published.
- *
- * The `includeStepOrder` parameter is retained for API compatibility but is
- * a no-op. Step order is fetched separately from R2 via r2GetStepOrder().
- *
- * Cache key: ['activeRevisions', ...serialNos.sort()]
- * staleTime: 5 min  |  gcTime: 30 min
  */
 export function getActiveRevisions(
   serialNos: string[],
@@ -379,9 +369,6 @@ export function getActiveRevisions(
 /**
  * All locks for the given module_test_ids.
  * Source: Supabase — locks are purely dynamic.
- *
- * Cache key: ['moduleLocks', module_name]
- * staleTime: 0  |  gcTime: 5 min
  */
 export function getModuleLocks(
   moduleTestIds: string[]
@@ -415,16 +402,6 @@ type RpcDashboardCountRow = {
   total_count:   number;
 };
 
-/**
- * All modules with aggregated pass/fail/pending counts.
- *
- * Parallel:
- *   - get_dashboard_counts RPC  (Supabase — live counts)
- *   - modules/all.json          (R2 — module names + descriptions)
- *
- * Cache key: ['dashboardSummaries']
- * staleTime: 30s  |  gcTime: 10 min
- */
 export function fetchDashboardSummaries(): Promise<DashboardModuleSummary[]> {
   return callRpc(async () => {
     const [countsResult, r2Modules] = await Promise.all([
@@ -454,20 +431,12 @@ export function fetchDashboardSummaries(): Promise<DashboardModuleSummary[]> {
   });
 }
 
-/**
- * Current user's active locks with module + test names resolved.
- * Source: Supabase — fully dynamic.
- *
- * Cache key: ['activeLocks']
- * staleTime: 0  |  gcTime: 5 min
- */
 export function fetchActiveLocks(): Promise<ActiveLock[]> {
   return callRpc(async () => {
     const { data: sessionData } = await supabase.auth.getSession();
     const userId = sessionData?.session?.user?.id;
     if (!userId) return [];
 
-    // Resolve current user's display_name
     const { data: profile } = await supabase
       .from("profiles")
       .select("display_name")
@@ -507,19 +476,12 @@ export function fetchActiveLocks(): Promise<ActiveLock[]> {
     });
   });
 }
-/**
- * Count of other users' active locks per module name.
- * Source: Supabase — fully dynamic.
- *
- * Cache key: ['otherActiveLocks']
- * staleTime: 0  |  gcTime: 5 min
- */
+
 export function fetchOtherActiveLockModules(): Promise<Map<string, number>> {
   return callRpc(async () => {
     const { data: sessionData } = await supabase.auth.getSession();
     const userId = sessionData?.session?.user?.id;
 
-    // Resolve current user's display_name
     const { data: profile } = await supabase
       .from("profiles")
       .select("display_name")
@@ -571,21 +533,8 @@ type RpcModuleCountRow = {
   total_count:     number;
 };
 
-/**
- * All data for ModuleDashboard in one parallel round-trip.
- *
- * Parallel:
- *   - get_module_counts RPC  (Supabase — live counts)
- *   - module_tests list      (Supabase — visibility + test assignments)
- *   - test_locks             (Supabase — who holds locks)
- *   - revisions/all.json     (R2 — active revisions, filtered to this module)
- *
- * Cache key: compose from ['moduleTests', name] + ['moduleCounts', name] +
- *            ['activeRevisions', ...sns] + ['moduleLocks', name]
- */
 export function fetchModuleData(module_name: string): Promise<ModuleData> {
   return callRpc(async () => {
-    // ── Round 1: all sources in parallel ──────────────────────────────────────
     const [countsResult, testsResult, allRevisions] = await Promise.all([
       supabase.rpc("get_module_counts", { p_module_name: module_name }),
       supabase
@@ -594,7 +543,7 @@ export function fetchModuleData(module_name: string): Promise<ModuleData> {
           "id, tests_name, is_visible, test:tests!module_tests_tests_name_fkey(serial_no, name)"
         )
         .eq("module_name", module_name),
-      r2GetActiveRevisions(), // cached — cheap if already warm
+      r2GetActiveRevisions(),
     ]);
 
     if (countsResult.error) throw new Error(countsResult.error.message);
@@ -606,7 +555,6 @@ export function fetchModuleData(module_name: string): Promise<ModuleData> {
       .map((mt) => mt.test?.serial_no as string | undefined)
       .filter((s): s is string => !!s);
 
-    // ── Round 2: locks (needs moduleTestIds from round 1) ─────────────────────
     const locksResult =
       moduleTestIds.length > 0
         ? await supabase
@@ -617,26 +565,22 @@ export function fetchModuleData(module_name: string): Promise<ModuleData> {
 
     if (locksResult.error) throw new Error(locksResult.error.message);
 
-    // ── Count map ──────────────────────────────────────────────────────────────
     const countMap = new Map<string, RpcModuleCountRow>();
     for (const row of (countsResult.data ?? []) as RpcModuleCountRow[]) {
       countMap.set(row.tests_serial_no, row);
     }
 
-    // ── Revision map — scoped to this module's tests ───────────────────────────
     const revisions: Record<string, ActiveRevision> = {};
     for (const sno of serialNos) {
       const rev = allRevisions[sno];
       if (rev) revisions[sno] = rev as ActiveRevision;
     }
 
-    // ── Lock map ───────────────────────────────────────────────────────────────
     const locks: Record<string, LockRow> = {};
     for (const l of (locksResult.data ?? []) as LockRow[]) {
       locks[l.module_test_id] = l;
     }
 
-    // ── Build ModuleTestRow[] ──────────────────────────────────────────────────
     const module_tests: ModuleTestRow[] = rawTests
       .map((mt): ModuleTestRow => {
         const test   = unwrapOne(mt.test) as { serial_no: string; name: string } | null;
@@ -662,23 +606,12 @@ export function fetchModuleData(module_name: string): Promise<ModuleData> {
   });
 }
 
-/**
- * Lightweight lock refresh — called by Realtime subscription in ModuleDashboard.
- */
 export function fetchModuleLocks(
   moduleTestIds: string[]
 ): Promise<Record<string, LockRow>> {
   return callRpc(async () => getModuleLocks(moduleTestIds));
 }
 
-/**
- * Full step-result rows for CSV / PDF export.
- * Source: Supabase join — step_results + test_steps (both still in Supabase for server-side joins).
- * Only called when the user opens the export modal.
- *
- * Cache key: ['moduleStepDetails', module_name]
- * staleTime: 0  |  gcTime: 5 min
- */
 export function fetchModuleStepDetails(
   module_name: string
 ): Promise<Record<string, TrimmedStepResult[]>> {
@@ -710,19 +643,6 @@ export function fetchModuleStepDetails(
 // 6. Test Execution
 // ─────────────────────────────────────────────────────────────────────────────
 
-/**
- * Structural data for TestExecution — module layout + active revision.
- * Does NOT include step results (fetched separately via fetchTestExecutionStepResults).
- *
- * Round 1 — parallel:
- *   - module_tests   (Supabase — is_visible + test assignments)
- *   - test_revisions (Supabase — active revision for this test)
- *   - all revisions  (R2 — nav badge map, typically a warm cache hit)
- *
- * Cache key : ['executionContext', module_test_id]
- * staleTime : Infinity  — invalidated only on admin revision publish
- * gcTime    : 10 min
- */
 export function fetchTestExecutionContext(
   module_test_id: string,
   module_name:    string
@@ -756,7 +676,6 @@ export function fetchTestExecutionContext(
       console.log("[debug] current_revision:", current_revision);
     }
 
-    // Nav-badge revision map — R2 cached, cheap
     const allRevisions = await r2GetActiveRevisions();
     const active_revisions: Record<string, ActiveRevision> = {};
     for (const [sno, rev] of Object.entries(allRevisions)) {
@@ -767,27 +686,6 @@ export function fetchTestExecutionContext(
   });
 }
 
-/**
- * Live step results for a specific revision + module.
- *
- * Fetch order:
- *   1. R2: step_order/{revision_id}.json  → ordered array of step UUIDs
- *   2. R2: test_steps/{revision_id}.json  → step metadata keyed by UUID
- *   3. Supabase RPC get_step_results      → step_results rows filtered by
- *        module_name = p_module_name
- *        test_steps_id IN (stepOrder)     ← revision + test scoped via R2 IDs
- *   4. JS merge: walk stepOrder, zip step metadata + result row
- *
- * Filters in effect:
- *   - module_name  : explicit RPC param
- *   - test_steps_id: explicit IN list from R2 step_order (revision + test scoped)
- *   - revision     : implicit — stepOrder UUIDs belong to exactly one revision
- *   - test         : implicit — each revision belongs to exactly one test
- *
- * Cache key : ['executionStepResults', revision_id, module_name]
- * staleTime : 0   — always re-fetches on mount; returning users never see stale state
- * gcTime    : 5 min
- */
 export function fetchTestExecutionStepResults(
   revision_id: string,
   module_name: string
@@ -835,10 +733,7 @@ export function fetchTestExecutionStepResults(
   });
 }
 
-/**
- * @deprecated Split into fetchTestExecutionContext + fetchTestExecutionStepResults.
- * Retained for backward compatibility — remove once TestExecution.tsx is migrated.
- */
+/** @deprecated Split into fetchTestExecutionContext + fetchTestExecutionStepResults. */
 export function fetchTestExecutionData(
   module_test_id: string,
   module_name:    string
@@ -1002,9 +897,6 @@ export function bulkUpdateStepResults(
   }>
 ): Promise<void> {
   if (!batch.length) return Promise.resolve();
-  // All rows in a batch share the same module_name (enforced by the queue
-  // in TestExecution), so we pass it once as a scalar param and keep the
-  // jsonb payload lean.
   const module_name = batch[0].module_name;
   return callRpc(async () => {
     const { error } = await supabase.rpc("bulk_update_step_results", {
@@ -1044,16 +936,10 @@ export function resetAllStepResults(
   });
 }
 
-// ── R2 step image URLs  (replaces Supabase fetchSignedUrls) ───────────────────
+// ── R2 step image URLs ────────────────────────────────────────────────────────
 
 export type { StepImageUrls }
 
-/**
- * Fetch action + expected image URLs for a batch of steps from R2.
- *
- * Cache key : ["r2StepImages", ...stepIds.sort()]
- * staleTime : 30 min  |  gcTime : 60 min
- */
 export function fetchBatchStepImageUrls(
   steps: { id: string; serial_no: number }[]
 ): Promise<Record<string, StepImageUrls>> {
@@ -1061,7 +947,7 @@ export function fetchBatchStepImageUrls(
     if (!steps.length) return {};
     const token = await getWorkerToken();
 
-    const res = await fetch("https://shrill-thunder-6fdf.rehnab-rk.workers.dev", {   // import WORKER_URL from r2.ts or redeclare
+    const res = await fetch("https://shrill-thunder-6fdf.rehnab-rk.workers.dev", {
       method: "POST",
       headers: {
         "Authorization": `Bearer ${token}`,
@@ -1090,12 +976,6 @@ export function fetchSignedUrls(
 // 7. Test Report
 // ─────────────────────────────────────────────────────────────────────────────
 
-/**
- * Session history for the current user since sessionStart.
- *
- * Cache key: ['sessionHistory', username, sessionStart]
- * staleTime: 0  |  gcTime: 5 min
- */
 export function fetchSessionHistory(
   username:     string,
   sessionStart: string
@@ -1151,13 +1031,6 @@ export function fetchSessionHistory(
   });
 }
 
-/**
- * Module names for the filter dropdown in TestReport.
- * Source: R2 (modules/all.json).
- *
- * Cache key: ['modules']
- * staleTime: 5 min  |  gcTime: 30 min
- */
 export function fetchModuleOptions(): Promise<ModuleOption[]> {
   return callRpc(async () => {
     const modules = await r2GetModules();
@@ -1166,10 +1039,10 @@ export function fetchModuleOptions(): Promise<ModuleOption[]> {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// 8. Audit Log  — minimal: test_started / test_finished only
+// 8. Audit Log  — test_started / test_finished only
 // ─────────────────────────────────────────────────────────────────────────────
 
-const AUDIT_PAGE_SIZE = 50;
+const AUDIT_PAGE_SIZE = 25;
 
 export function fetchAuditLog(page = 0): Promise<AuditLog[]> {
   return callRpc(async () => {
@@ -1178,7 +1051,7 @@ export function fetchAuditLog(page = 0): Promise<AuditLog[]> {
 
     const { data, error } = await supabase
       .from("audit_log")
-      .select("id, event_type, module_name, test_name, display_name, result, created_at")
+      .select("id, event_type, module_name, test_name, display_name, created_at")
       .order("created_at", { ascending: false })
       .range(from, to);
 
@@ -1203,12 +1076,11 @@ export function insertTestStarted(
 export function insertTestFinished(
   module_name:  string,
   test_name:    string,
-  display_name: string,
-  result:       "pass" | "fail" | "pending"
+  display_name: string
 ): void {
   supabase
     .from("audit_log")
-    .insert({ event_type: "test_finished", module_name, test_name, display_name, result })
+    .insert({ event_type: "test_finished", module_name, test_name, display_name })
     .then(({ error }) => {
       if (error) console.error("[audit_log] insertTestFinished error", error);
     });
@@ -1217,8 +1089,6 @@ export function insertTestFinished(
 // ─────────────────────────────────────────────────────────────────────────────
 // 9. Admin
 // ─────────────────────────────────────────────────────────────────────────────
-
-// ── Auth ──────────────────────────────────────────────────────────────────────
 
 export function releaseLocksAndSignOut(
   user_id: string,
@@ -1236,8 +1106,6 @@ export function releaseLocksAndSignOut(
     await signOut();
   });
 }
-
-// ── Export dump ───────────────────────────────────────────────────────────────
 
 export const ALL_TABLES: TableName[] = [
   "profiles",
@@ -1303,13 +1171,6 @@ export function deleteModule(name: string): Promise<void> {
 
 // ── Tests CRUD ────────────────────────────────────────────────────────────────
 
-/**
- * All tests.
- * Source: R2 (tests/all.json) — tests are static reference data.
- *
- * Cache key: ['tests']
- * staleTime: 5 min  |  gcTime: 30 min
- */
 export function getTests(): Promise<TestOption[]> {
   return callRpc(async () => {
     const tests = await r2GetTests();
@@ -1340,17 +1201,6 @@ export function updateTest(
   });
 }
 
-/**
- * Fully delete a test and all child rows in FK dependency order.
- *
- * Deletion order:
- *  1. step_results
- *  2. test_revisions
- *  3. test_steps
- *  4. module_tests
- *  5. test_locks
- *  6. tests
- */
 export function deleteTestCascade(name: string): Promise<void> {
   return callRpc(async () => {
     await assertAdmin();
@@ -1399,7 +1249,7 @@ export function deleteTestCascade(name: string): Promise<void> {
   });
 }
 
-// ── Steps — fetch (admin / import — reads from Supabase, not R2) ──────────────
+// ── Steps — fetch ─────────────────────────────────────────────────────────────
 
 export function fetchStepsByTest(tests_name: string): Promise<StepOption[]> {
   return callRpc(async () => {

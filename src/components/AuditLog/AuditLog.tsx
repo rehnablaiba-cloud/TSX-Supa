@@ -11,25 +11,9 @@ const PAGE_SIZE = 25;
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function dotClass(ev: AuditLogRow): string {
-  if (ev.event_type === "test_started") return "bg-(--color-brand)";
-  if (ev.result === "pass") return "bg-pass";
-  if (ev.result === "fail") return "bg-fail";
-  return "bg-(--text-muted)";
-}
-
-function resultPill(result: AuditLogRow["result"]) {
-  if (!result) return null;
-  const styles =
-    result === "pass"
-      ? "bg-pass/10 text-pass"
-      : result === "fail"
-      ? "bg-fail/10 text-fail"
-      : "bg-(--text-muted)/10 text-t-muted";
-  return (
-    <span className={`shrink-0 text-xs px-2 py-0.5 rounded-full font-medium ${styles}`}>
-      {result}
-    </span>
-  );
+  return ev.event_type === "test_started"
+    ? "bg-(--color-brand)"
+    : "bg-pass";
 }
 
 // ── Component ─────────────────────────────────────────────────────────────────
@@ -113,8 +97,7 @@ const AuditLog: React.FC = () => {
                   </p>
                 </div>
 
-                {/* Result pill — test_finished only */}
-                {ev.event_type === "test_finished" && resultPill(ev.result)}
+
               </div>
             ))}
 
