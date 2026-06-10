@@ -1169,7 +1169,7 @@ export function fetchModuleOptions(): Promise<ModuleOption[]> {
 // 8. Audit Log  — minimal: test_started / test_finished only
 // ─────────────────────────────────────────────────────────────────────────────
 
-const AUDIT_PAGE_SIZE = 25;
+const AUDIT_PAGE_SIZE = 50;
 
 export function fetchAuditLog(page = 0): Promise<AuditLog[]> {
   return callRpc(async () => {

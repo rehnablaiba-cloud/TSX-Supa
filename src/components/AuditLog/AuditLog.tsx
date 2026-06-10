@@ -1,41 +1,49 @@
-import React, { useEffect, useState } from "react";
-import { Lock } from "lucide-react";
-
+import React, { useState } from "react";
+import { Lock, ChevronLeft, ChevronRight } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 import Topbar from "../Layout/Topbar";
 import Spinner from "../UI/Spinner";
-import type { AuditEvent } from "../../types";
+import { useAuditLog, type AuditLog as AuditLogRow } from "../../lib/hooks";
 
-import {
-  fetchAuditLog,
-  AuditLog as AuditLogRow,
-} from "../../lib/rpc.ts";
+// Mirror the constant in rpc.ts — used to detect whether a next page exists.
+const PAGE_SIZE = 25;
 
-const DOT: Record<string, string> = {
-  pass: "bg-pass",
-  fail: "bg-fail",
-  warn: "bg-(--color-warn)",
-  info: "bg-(--color-brand)",
-};
+// ── Helpers ───────────────────────────────────────────────────────────────────
+
+function dotClass(ev: AuditLogRow): string {
+  if (ev.event_type === "test_started") return "bg-(--color-brand)";
+  if (ev.result === "pass") return "bg-pass";
+  if (ev.result === "fail") return "bg-fail";
+  return "bg-(--text-muted)";
+}
+
+function resultPill(result: AuditLogRow["result"]) {
+  if (!result) return null;
+  const styles =
+    result === "pass"
+      ? "bg-pass/10 text-pass"
+      : result === "fail"
+      ? "bg-fail/10 text-fail"
+      : "bg-(--text-muted)/10 text-t-muted";
+  return (
+    <span className={`shrink-0 text-xs px-2 py-0.5 rounded-full font-medium ${styles}`}>
+      {result}
+    </span>
+  );
+}
+
+// ── Component ─────────────────────────────────────────────────────────────────
 
 const AuditLog: React.FC = () => {
   const { user } = useAuth();
   const isAdmin = user?.role === "admin";
-  const [events, setEvents] = useState<AuditEvent[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(0);
 
-  useEffect(() => {
-    if (!isAdmin) {
-      setLoading(false);
-      return;
-    }
+  const { data: events = [], isLoading } = useAuditLog(page, {
+    enabled: isAdmin,
+  });
 
-    fetchAuditLog()
-      .then((data: AuditLogRow[]) => setEvents(data as unknown as AuditEvent[]))
-      .catch(() => {})
-      .finally(() => setLoading(false));
-  }, [isAdmin]);
-
+  // ── Access guard ──────────────────────────────────────────────────────────
   if (!isAdmin) {
     return (
       <div className="flex-1 flex flex-col">
@@ -55,11 +63,19 @@ const AuditLog: React.FC = () => {
     );
   }
 
+  const hasPrev = page > 0;
+  const hasNext = events.length === PAGE_SIZE;
+
+  // ── Render ────────────────────────────────────────────────────────────────
   return (
     <div className="flex-1 flex flex-col">
-      <Topbar title="Audit Log" subtitle="Last 300 events" />
+      <Topbar
+        title="Audit Log"
+        subtitle={`Capped at 500 entries · page ${page + 1}`}
+      />
+
       <div className="p-6 flex flex-col gap-3 pb-24 md:pb-6">
-        {loading ? (
+        {isLoading ? (
           <div className="flex justify-center py-20">
             <Spinner />
           </div>
@@ -68,28 +84,71 @@ const AuditLog: React.FC = () => {
             No audit events yet.
           </div>
         ) : (
-          events.map((ev) => (
-            <div
-              key={ev.id}
-              className="glass rounded-xl px-4 py-3 flex items-start gap-3"
-            >
-              <span
-                className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${
-                  DOT[ev.severity ?? ""] ?? "bg-(--text-muted)"
-                }`}
-              />
-              <div className="flex-1 min-w-0">
-                <p className="text-sm text-t-primary">{ev.action}</p>
-                <p className="text-xs text-t-muted mt-0.5">
-                  <span className="text-t-secondary font-medium">
-                    {ev.username}
-                  </span>
-                  {" · "}
-                  {new Date(ev.created_at).toLocaleString()}
-                </p>
+          <>
+            {events.map((ev) => (
+              <div
+                key={ev.id}
+                className="glass rounded-xl px-4 py-3 flex items-start gap-3"
+              >
+                {/* Status dot */}
+                <span
+                  className={`mt-1.5 w-2 h-2 rounded-full shrink-0 ${dotClass(ev)}`}
+                />
+
+                {/* Body */}
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm text-t-primary leading-snug">
+                    <span className="font-medium text-t-secondary">
+                      {ev.display_name}
+                    </span>
+                    {ev.event_type === "test_started" ? " started " : " finished "}
+                    <span className="font-medium text-t-primary">
+                      {ev.test_name}
+                    </span>
+                  </p>
+                  <p className="text-xs text-t-muted mt-0.5 truncate">
+                    {ev.module_name}
+                    {" · "}
+                    {new Date(ev.created_at).toLocaleString()}
+                  </p>
+                </div>
+
+                {/* Result pill — test_finished only */}
+                {ev.event_type === "test_finished" && resultPill(ev.result)}
               </div>
-            </div>
-          ))
+            ))}
+
+            {/* Pagination */}
+            {(hasPrev || hasNext) && (
+              <div className="flex items-center justify-between pt-2">
+                <button
+                  onClick={() => setPage((p) => p - 1)}
+                  disabled={!hasPrev}
+                  className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-sm
+                             text-t-secondary hover:text-t-primary hover:bg-white/5
+                             disabled:opacity-30 disabled:pointer-events-none transition-colors"
+                >
+                  <ChevronLeft size={15} />
+                  Previous
+                </button>
+
+                <span className="text-xs text-t-muted">
+                  Page {page + 1}
+                </span>
+
+                <button
+                  onClick={() => setPage((p) => p + 1)}
+                  disabled={!hasNext}
+                  className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-sm
+                             text-t-secondary hover:text-t-primary hover:bg-white/5
+                             disabled:opacity-30 disabled:pointer-events-none transition-colors"
+                >
+                  Next
+                  <ChevronRight size={15} />
+                </button>
+              </div>
+            )}
+          </>
         )}
       </div>
     </div>
