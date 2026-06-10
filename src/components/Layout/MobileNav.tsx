@@ -123,7 +123,7 @@ const MobileNav: React.FC<Props> = ({ activePage, onNavigate }) => {
       } else {
         gsap.to(el, {
           opacity: 0, scale: 0.95, y: 8, duration: 0.2, ease: "power2.in",
-          onComplete: () => gsap.set(el, { display: "none" }),
+          onComplete: () => { gsap.set(el, { display: "none" }); },
         });
       }
     });
@@ -145,7 +145,7 @@ const MobileNav: React.FC<Props> = ({ activePage, onNavigate }) => {
         gsap.to(el, {
           opacity: 0, scale: 0.94, y: 6, filter: "blur(4px)",
           duration: 0.18, ease: "power2.in",
-          onComplete: () => gsap.set(el, { display: "none" }),
+          onComplete: () => { gsap.set(el, { display: "none" }); },
         });
       }
     });
