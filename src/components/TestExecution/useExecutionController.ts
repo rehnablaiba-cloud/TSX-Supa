@@ -23,6 +23,7 @@ import {
   useBulkUpdateStepResults,
   useResetAllStepResults,
   invalidateModuleLocks,
+  insertTestStarted,
   insertTestFinished,
 } from "../../lib/hooks";
 import type { LockRow } from "../../lib/hooks";
@@ -153,10 +154,6 @@ export function useExecutionController({ module_name, currentMtId, isAdmin, onBa
   }, [currentMtId]);
 
   // ── TanStack queries ──────────────────────────────────────────────────────
-  // execContextQuery runs in parallel with the lock check — enabled as soon as
-  // lockQuery resolves and no other user holds the lock. The lock-acquire effect
-  // below reads is_visible directly from this cached data, so no separate
-  // Supabase call is needed.
   const execContextQuery = useTestExecutionContext(currentMtId, module_name, {
     enabled: !lockQuery.isLoading && !isLockedByOther,
   });
@@ -168,22 +165,18 @@ export function useExecutionController({ module_name, currentMtId, isAdmin, onBa
     if (lockQuery.isLoading) return;
     if (lockAcquireAttemptedForRef.current === currentMtId) return;
 
-    // Fast-path: another user already holds the lock — no need to read context.
     if (isLockedByOther) {
       lockAcquireAttemptedForRef.current = currentMtId;
       setLockAcquireAttempted(true);
       return;
     }
 
-    // Wait for execContextQuery to resolve — is_visible lives there; no extra
-    // Supabase round-trip needed.
     if (execContextQuery.isLoading || !execContextQuery.data) return;
 
     lockAcquireAttemptedForRef.current = currentMtId;
     const u = userRef.current;
     if (!u) return;
 
-    // Never acquire a lock for a completed (view-only) test.
     if (execContextQuery.data.is_visible === false) {
       lockSkippedRef.current = true;
       setLockAcquireAttempted(true);
@@ -209,17 +202,6 @@ export function useExecutionController({ module_name, currentMtId, isAdmin, onBa
   const stepResultsData = execStepResultsQuery.data;
 
   // ── Build local steps from query data ─────────────────────────────────────
-  // Runs on every new stepResultsData reference — covers initial load AND
-  // background refetches.
-  //
-  // Image URLs (action_image_urls / expected_image_urls) are embedded in the
-  // R2 step JSON at migration time — no runtime list-batch calls needed.
-  //
-  // On background refetch, optimistic writes are re-applied from two sources:
-  //   1. pendingFlushRef — queued locally, not yet sent to server
-  //   2. inFlightRef     — sent to server but not yet confirmed; flushPending
-  //                        clears pendingFlushRef BEFORE awaiting, so there is
-  //                        a window where only inFlightRef holds the write
   useEffect(() => {
     if (!contextData || !stepResultsData) return;
     if (lastAppliedStepResultsRef.current === stepResultsData) return;
@@ -237,7 +219,6 @@ export function useExecutionController({ module_name, currentMtId, isAdmin, onBa
       originalSerialNo:    sr.step!.serial_no,
       action:              sr.step!.action,
       expected_result:     sr.step!.expected_result,
-      // URLs are baked into R2 at migration time — read directly, no runtime LIST needed
       action_image_urls:   sr.step!.action_image_urls   || [],
       expected_image_urls: sr.step!.expected_image_urls || [],
       is_divider:          sr.step!.is_divider,
@@ -263,11 +244,11 @@ export function useExecutionController({ module_name, currentMtId, isAdmin, onBa
 
     const isVisibleNow = contextData.is_visible ?? true;
     setIsVisible(isVisibleNow);
-    isReadOnlyRef.current = !isVisibleNow;  // set before early return so ref is always correct
+    isReadOnlyRef.current = !isVisibleNow;
     setDataInitialized(true);
 
     if (!isVisibleNow) {
-      if (!lockSkippedRef.current) {  // only release if we actually acquired a lock
+      if (!lockSkippedRef.current) {
         const u = userRef.current;
         if (u) releaseLockMutateRef.current({ module_test_id: currentMtId, user_id: u.id });
         clearActiveLock();
@@ -275,13 +256,21 @@ export function useExecutionController({ module_name, currentMtId, isAdmin, onBa
       return;
     }
 
-    if (isVisibleNow) {
-      const firstPending = merged.find((s) => !s.is_divider && s.status === "pending");
-      const target       = firstPending ?? merged.find((s) => !s.is_divider);
-      if (target) {
-        setFocusedStepId(target.stepId);
-        pendingInitScrollRef.current = target.stepId;
+    // ── Fire test_started audit event once on first load ──────────────────
+    if (!lockSkippedRef.current) {
+      const u = userRef.current;
+      if (u) {
+        const mt       = contextData.module_tests.find((m: any) => m.id === currentMtId);
+        const testName = (mt as any)?.test?.name ?? "Unknown";
+        insertTestStarted(module_name, testName, u.display_name ?? u.email ?? "User");
       }
+    }
+
+    const firstPending = merged.find((s) => !s.is_divider && s.status === "pending");
+    const target       = firstPending ?? merged.find((s) => !s.is_divider);
+    if (target) {
+      setFocusedStepId(target.stepId);
+      pendingInitScrollRef.current = target.stepId;
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [contextData, stepResultsData, currentMtId]);
