@@ -693,7 +693,7 @@ export function fetchTestExecutionContext(
 export function fetchTestExecutionStepResults(
   revision_id: string,
   module_name: string
-): Promise<<RawStepResult[]> {
+): Promise<RawStepResult[]> {
   return callRpc(async () => {
     const [stepOrder, r2Steps] = await Promise.all([
       r2GetStepOrder(revision_id),
