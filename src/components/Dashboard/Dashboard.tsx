@@ -146,20 +146,35 @@ const Dashboard: React.FC<Props> = ({ onNavigate }) => {
   const locksQuery      = useActiveLocks();
   const otherLocksQuery = useOtherActiveLocks();
 
-  // ── Realtime — test_locks only ────────────────────────────────────────────
+  // ── Realtime — test_locks, broadcast from database ────────────────────────
+  // Replaces postgres_changes (every column, every row, no targeting) with a
+  // private "test_locks:global" topic that the DB trigger fans out to on any
+  // insert/update/delete. See notify_lock_change() in the SQL migration.
   useEffect(() => {
-    const channel = supabase
-      .channel("dashboard-locks")
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "test_locks" },
-        () => {
-          queryClient.invalidateQueries({ queryKey: QK.activeLocks() });
-          queryClient.invalidateQueries({ queryKey: QK.otherActiveLocks() });
-        }
-      )
-      .subscribe();
-    return () => { supabase.removeChannel(channel); };
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+    let cancelled = false;
+
+    (async () => {
+      await supabase.realtime.setAuth(); // required for private-channel Realtime Authorization
+      if (cancelled) return;
+
+      const invalidate = () => {
+        queryClient.invalidateQueries({ queryKey: QK.activeLocks() });
+        queryClient.invalidateQueries({ queryKey: QK.otherActiveLocks() });
+      };
+
+      channel = supabase
+        .channel("test_locks:global", { config: { private: true } })
+        .on("broadcast", { event: "INSERT" }, invalidate)
+        .on("broadcast", { event: "UPDATE" }, invalidate)
+        .on("broadcast", { event: "DELETE" }, invalidate)
+        .subscribe();
+    })();
+
+    return () => {
+      cancelled = true;
+      if (channel) supabase.removeChannel(channel);
+    };
   }, [queryClient]);
 
   // ── GSAP entrance ─────────────────────────────────────────────────────────

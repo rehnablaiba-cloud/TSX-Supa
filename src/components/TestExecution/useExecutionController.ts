@@ -339,16 +339,40 @@ export function useExecutionController({ module_name, currentMtId, isAdmin, onBa
     return () => { if (heartbeatIntervalRef.current) { clearInterval(heartbeatIntervalRef.current); heartbeatIntervalRef.current = null; } };
   }, [currentMtId, isLockedByOther, lockAcquireAttempted]);
 
-  // ── Realtime lock invalidation ────────────────────────────────────────────
+  // ── Realtime: test_locks, broadcast from database, scoped to this module ──
+  // Replaces the old per-test postgres_changes subscription (server-side
+  // filter: module_test_id=eq.<id>). Broadcast topics can't filter rows on
+  // the server, so we subscribe at the module-level topic the DB trigger
+  // broadcasts to ("test_locks:<module_name>") and filter client-side on the
+  // payload's module_test_id, matching the previous granularity exactly.
+  //
+  // Only INSERT/DELETE are listened to here, same as before — heartbeats are
+  // UPDATEs to test_locks and were deliberately excluded so a 90s heartbeat
+  // ping doesn't trigger a refetch/re-render for every active lock.
   useEffect(() => {
-    const uid     = user?.id ?? "anon";
-    const channel = supabase
-      .channel(`lock:${currentMtId}:${uid}`)
-      .on("postgres_changes", { event: "INSERT", schema: "public", table: "test_locks", filter: `module_test_id=eq.${currentMtId}` }, () => invalidateModuleLocks(module_name))
-      .on("postgres_changes", { event: "DELETE",  schema: "public", table: "test_locks", filter: `module_test_id=eq.${currentMtId}` }, () => invalidateModuleLocks(module_name))
-      .subscribe();
-    return () => { supabase.removeChannel(channel); };
-  }, [module_name, currentMtId, user?.id]);
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+    let cancelled = false;
+
+    (async () => {
+      await supabase.realtime.setAuth(); // required for private-channel Realtime Authorization
+      if (cancelled) return;
+
+      const onLockEvent = (msg: { payload?: { module_test_id?: string } }) => {
+        if (msg.payload?.module_test_id === currentMtId) invalidateModuleLocks(module_name);
+      };
+
+      channel = supabase
+        .channel(`test_locks:${module_name}`, { config: { private: true } })
+        .on("broadcast", { event: "INSERT" }, onLockEvent)
+        .on("broadcast", { event: "DELETE" }, onLockEvent)
+        .subscribe();
+    })();
+
+    return () => {
+      cancelled = true;
+      if (channel) supabase.removeChannel(channel);
+    };
+  }, [module_name, currentMtId]);
 
   // ── Filtered steps ────────────────────────────────────────────────────────
   const filtered = useMemo(

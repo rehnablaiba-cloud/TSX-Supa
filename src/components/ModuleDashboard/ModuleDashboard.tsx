@@ -165,18 +165,36 @@ const ModuleDashboard: React.FC<Props> = ({
     },
   });
 
-  // ── Realtime: test_locks ──────────────────────────────────────────────────
+  // ── Realtime: test_locks, broadcast from database, scoped to this module ──
+  // Replaces the old postgres_changes subscription (which invalidated on ANY
+  // test_locks change anywhere in the system) with the per-module topic the
+  // DB trigger broadcasts to: "test_locks:<module_name>". See
+  // notify_lock_change() in the SQL migration.
   useEffect(() => {
     if (moduleTestIds.length === 0) return;
-    const channel = supabase
-      .channel(`module-locks-${module_name}`)
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "test_locks" },
-        () => queryClient.invalidateQueries({ queryKey: QK.moduleLocks(module_name) })
-      )
-      .subscribe();
-    return () => { supabase.removeChannel(channel); };
+
+    let channel: ReturnType<typeof supabase.channel> | null = null;
+    let cancelled = false;
+
+    (async () => {
+      await supabase.realtime.setAuth(); // required for private-channel Realtime Authorization
+      if (cancelled) return;
+
+      const invalidate = () =>
+        queryClient.invalidateQueries({ queryKey: QK.moduleLocks(module_name) });
+
+      channel = supabase
+        .channel(`test_locks:${module_name}`, { config: { private: true } })
+        .on("broadcast", { event: "INSERT" }, invalidate)
+        .on("broadcast", { event: "UPDATE" }, invalidate)
+        .on("broadcast", { event: "DELETE" }, invalidate)
+        .subscribe();
+    })();
+
+    return () => {
+      cancelled = true;
+      if (channel) supabase.removeChannel(channel);
+    };
   }, [module_name, moduleTestIds.length, queryClient]);
 
   // ── Derived data ──────────────────────────────────────────────────────────
