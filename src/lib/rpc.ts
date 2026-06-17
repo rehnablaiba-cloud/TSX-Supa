@@ -139,6 +139,21 @@ export type ActiveLock = {
   locked_at:      string;
 };
 
+/**
+ * Unified all-locks fetch — own and others in one round-trip.
+ * Exported so hooks.ts can type the shared query result.
+ */
+export type AllLocksData = {
+  myDisplayName: string;
+  locks: Array<{
+    module_test_id: string;
+    module_name:    string;
+    test_name:      string;
+    locked_at:      string;
+    locked_by_name: string;
+  }>;
+};
+
 // ── Module Dashboard ──────────────────────────────────────────────────────────
 
 export type ModuleTestRow = {
@@ -402,10 +417,20 @@ type RpcDashboardCountRow = {
   total_count:   number;
 };
 
+/**
+ * Dashboard module summaries.
+ *
+ * Reads from the `dashboard_counts` materialized view (issue #3) instead of
+ * the live `get_dashboard_counts` RPC. The matview is refreshed automatically
+ * by a AFTER INSERT/UPDATE trigger on step_results, so data is always current
+ * without a live GROUP BY on every dashboard open.
+ *
+ * SQL migration: migrations/003_dashboard_counts_matview.sql
+ */
 export function fetchDashboardSummaries(): Promise<DashboardModuleSummary[]> {
   return callRpc(async () => {
     const [countsResult, r2Modules] = await Promise.all([
-      supabase.rpc("get_dashboard_counts"),
+      supabase.from("dashboard_counts").select("*"),  // ← matview (was: rpc("get_dashboard_counts"))
       r2GetModules(),
     ]);
 
@@ -431,6 +456,63 @@ export function fetchDashboardSummaries(): Promise<DashboardModuleSummary[]> {
   });
 }
 
+/**
+ * All active locks — own and others — in a single Supabase round-trip.
+ *
+ * Replaces the separate fetchActiveLocks + fetchOtherActiveLockModules calls
+ * (issue #6). hooks.ts splits the result client-side via useMemo so no second
+ * network call is ever made.
+ */
+export function fetchAllLocks(): Promise<AllLocksData> {
+  return callRpc(async () => {
+    const { data: sessionData } = await supabase.auth.getSession();
+    const userId = sessionData?.session?.user?.id;
+
+    const { data: profile } = await supabase
+      .from("profiles")
+      .select("display_name")
+      .eq("id", userId)
+      .single();
+
+    const myDisplayName = profile?.display_name ?? "";
+
+    const { data: locks, error } = await supabase
+      .from("test_locks")
+      .select("module_test_id, locked_by_name, locked_at");
+
+    if (error || !locks || locks.length === 0) {
+      return { myDisplayName, locks: [] };
+    }
+
+    const module_test_ids = locks.map((l: any) => l.module_test_id);
+    const { data: module_tests, error: mtErr } = await supabase
+      .from("module_tests")
+      .select("id, module_name, tests_name")
+      .in("id", module_test_ids);
+
+    if (mtErr || !module_tests) return { myDisplayName, locks: [] };
+
+    const mtMap = Object.fromEntries(
+      module_tests.map((mt: any) => [mt.id, mt])
+    );
+
+    return {
+      myDisplayName,
+      locks: locks.map((l: any) => {
+        const mt = mtMap[l.module_test_id];
+        return {
+          module_test_id: l.module_test_id,
+          module_name:    mt?.module_name  ?? "Unknown Module",
+          test_name:      mt?.tests_name   ?? "Unknown Test",
+          locked_at:      l.locked_at      ?? "",
+          locked_by_name: l.locked_by_name ?? "",
+        };
+      }),
+    };
+  });
+}
+
+/** @deprecated Use fetchAllLocks — hooks.ts splits own/other client-side. */
 export function fetchActiveLocks(): Promise<ActiveLock[]> {
   return callRpc(async () => {
     const { data: sessionData } = await supabase.auth.getSession();
@@ -477,6 +559,7 @@ export function fetchActiveLocks(): Promise<ActiveLock[]> {
   });
 }
 
+/** @deprecated Use fetchAllLocks — hooks.ts splits own/other client-side. */
 export function fetchOtherActiveLockModules(): Promise<Map<string, number>> {
   return callRpc(async () => {
     const { data: sessionData } = await supabase.auth.getSession();
@@ -729,11 +812,10 @@ export function fetchTestExecutionStepResults(
           },
         };
       })
-      .filter((r): r is RawStepResult => r !== null);
-  });
+.filter((r): r is RawStepResult => r !== null);
+});
 }
-
-/** @deprecated Split into fetchTestExecutionContext + fetchTestExecutionStepResults. */
+// @deprecated Split into fetchTestExecutionContext + fetchTestExecutionStepResults.
 export function fetchTestExecutionData(
   module_test_id: string,
   module_name:    string

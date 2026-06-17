@@ -109,16 +109,34 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({
   };
 
   // ── Periodic logged_in refresh while user is active ────────────────────────
-  // Keeps the stale lock trigger firing every 2min even if the user stays on
-  // the dashboard and never enters a test — covers force-close scenarios.
+  // Runs every 5 min (was 2 min — stale-lock window remains <10 min since the
+  // trigger threshold is 10 min). Skipped entirely while the tab is hidden;
+  // fires immediately when the user returns to the tab so the clock resets.
   useEffect(() => {
     if (!user) return;
 
-    const interval = setInterval(() => {
-      updateLoggedIn(user.id);
-    }, 2 * 60 * 1000);
+    const id = user.id;
 
-    return () => clearInterval(interval); // stops on logout / user change
+    const interval = setInterval(() => {
+      // Skip while the tab is backgrounded — no point pinging the DB when the
+      // user isn't there. The visibilitychange handler below covers the gap.
+      if (document.visibilityState === "hidden") return;
+      updateLoggedIn(id);
+    }, 5 * 60 * 1000); // ← 5 min (was 2 min; ~60% fewer writes)
+
+    // Fire immediately on tab return so the logged_in timestamp stays fresh
+    // even after a long background period.
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        updateLoggedIn(id);
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+    };
   }, [user?.id]);
 
   useEffect(() => {

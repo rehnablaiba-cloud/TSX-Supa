@@ -26,8 +26,7 @@ import { queryClient, QK, STALE, GC } from "./queryClient";
 import {
   // Dashboard
   fetchDashboardSummaries,
-  fetchActiveLocks,
-  fetchOtherActiveLockModules,
+  fetchAllLocks,             // ← replaces fetchActiveLocks + fetchOtherActiveLockModules
   // Module Dashboard
   fetchModuleData,
   fetchModuleLocks,
@@ -42,7 +41,7 @@ import {
   forceReleaseLock,
   heartbeatLock,
   updateStepResult,
-  bulkUpdateStepResults,          // ← add this line
+  bulkUpdateStepResults,
   resetAllStepResults,
   // Test Report
   fetchSessionHistory,
@@ -76,6 +75,7 @@ import {
   fetchTestExecutionContext,
   fetchTestExecutionStepResults,
   // Types (re-export so callers only need one import)
+  type AllLocksData,
   type DashboardModuleSummary,
   type ActiveLock,
   type ModuleData,
@@ -156,7 +156,7 @@ export function clearQueryCache(): void {
 /**
  * All modules with aggregated pass/fail/pending counts.
  *
- * Backed by `get_dashboard_counts` RPC + `modules` table.
+ * Backed by `dashboard_counts` materialized view (issue #3).
  * Realtime: invalidate QK.dashboardSummaries() on any step_result change.
  */
 export function useDashboardSummaries(
@@ -171,36 +171,71 @@ export function useDashboardSummaries(
   });
 }
 
+// ── Lock queries (issue #6) ───────────────────────────────────────────────────
+//
+// Previously two separate network calls:
+//   useActiveLocks      → fetchActiveLocks()      (own locks only)
+//   useOtherActiveLocks → fetchOtherActiveLockModules() (other users only)
+//
+// Now: one call to fetchAllLocks(), result split client-side via useMemo.
+// Invalidating QK.activeLocks() refreshes both hooks simultaneously.
+
 /**
- * Locks held by the currently authenticated user.
- * staleTime: 0 — Realtime is source of truth; cache is always considered stale.
+ * Private — shared data source for useActiveLocks and useOtherActiveLocks.
+ * Not exported; components must use the typed public hooks below.
  */
-export function useActiveLocks(
-  options?: Partial<UseQueryOptions<ActiveLock[]>>
-) {
-  return useQuery<ActiveLock[]>({
-    queryKey:  QK.activeLocks(),
-    queryFn:   fetchActiveLocks,
+function useAllLocksQuery() {
+  return useQuery<AllLocksData>({
+    queryKey:  QK.activeLocks(),   // reuse key so existing mutation invalidations still fire
+    queryFn:   fetchAllLocks,
     staleTime: STALE.locks,
     gcTime:    GC.locks,
-    ...options,
   });
+}
+
+/**
+ * Locks held by the currently authenticated user.
+ * Derived client-side from useAllLocksQuery — no second network call.
+ */
+export function useActiveLocks() {
+  const query = useAllLocksQuery();
+
+  const data = useMemo<ActiveLock[]>(() => {
+    if (!query.data) return [];
+    const { myDisplayName, locks } = query.data;
+    return locks
+      .filter((l) => l.locked_by_name === myDisplayName)
+      .map((l) => ({
+        module_test_id: l.module_test_id,
+        module_name:    l.module_name,
+        test_name:      l.test_name,
+        locked_at:      l.locked_at,
+      }));
+  }, [query.data]);
+
+  return { ...query, data };
 }
 
 /**
  * Count of other users' active locks keyed by module name.
  * Used to show the "N Locked" badge on Dashboard module cards.
+ * Pure useMemo — zero additional network calls.
  */
-export function useOtherActiveLocks(
-  options?: Partial<UseQueryOptions<Map<string, number>>>
-) {
-  return useQuery<Map<string, number>>({
-    queryKey:  QK.otherActiveLocks(),
-    queryFn:   fetchOtherActiveLockModules,
-    staleTime: STALE.locks,
-    gcTime:    GC.locks,
-    ...options,
-  });
+export function useOtherActiveLocks() {
+  const query = useAllLocksQuery();
+
+  const data = useMemo<Map<string, number>>(() => {
+    if (!query.data) return new Map();
+    const { myDisplayName, locks } = query.data;
+    const map = new Map<string, number>();
+    for (const l of locks) {
+      if (l.locked_by_name === myDisplayName) continue;
+      map.set(l.module_name, (map.get(l.module_name) ?? 0) + 1);
+    }
+    return map;
+  }, [query.data]);
+
+  return { ...query, data };
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -307,7 +342,6 @@ export function useActiveRevisions(
 // 4. Test Execution
 // ─────────────────────────────────────────────────────────────────────────────
 
-// ── Context query ─────────────────────────────────────────────────────────────
 // ── Context query (structural — cached aggressively) ──────────────────────────
 
 /**
@@ -374,12 +408,9 @@ export function useTestExecutionData(
     ...options,
   });
 }
+
 // ── Signed image URLs ─────────────────────────────────────────────────────────
 
-/**
- * Signed storage URLs for step images.
- * Cached for 50 min (URLs are valid for 60 min, leaving a 10 min buffer).
- */
 /**
  * R2 image URLs for a batch of steps, split into action / expected sets.
  *
@@ -393,7 +424,6 @@ export function useStepImageUrls(
   steps:   { id: string; serial_no: number }[],
   options?: Partial<UseQueryOptions<Record<string, StepImageUrls>>>
 ) {
-  // Stable key — sort so order in stepResults doesn't matter
   const key = useMemo(
     () => [...steps].sort((a, b) => a.id.localeCompare(b.id)).map(s => s.id).join(","),
     [steps]
@@ -403,7 +433,7 @@ export function useStepImageUrls(
     queryKey:  ["r2StepImages", key],
     queryFn:   () => fetchBatchStepImageUrls(steps),
     enabled:   steps.length > 0,
-    staleTime: 30 * 60 * 1000,   // 30 min — images don't change during a session
+    staleTime: 30 * 60 * 1000,
     gcTime:    60 * 60 * 1000,
     ...options,
   })
@@ -443,8 +473,9 @@ export function useAcquireLock(
     mutationFn: ({ module_test_id, user_id, display_name }) =>
       acquireLock(module_test_id, user_id, display_name),
     onSuccess: () => {
+      // Invalidating activeLocks refreshes both useActiveLocks and useOtherActiveLocks
+      // since both are derived from the same useAllLocksQuery (issue #6).
       qc.invalidateQueries({ queryKey: QK.activeLocks() });
-      qc.invalidateQueries({ queryKey: QK.otherActiveLocks() });
     },
     ...options,
   });
@@ -465,7 +496,6 @@ export function useReleaseLock(
     mutationFn: ({ module_test_id, user_id }) => releaseLock(module_test_id, user_id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: QK.activeLocks() });
-      qc.invalidateQueries({ queryKey: QK.otherActiveLocks() });
       if (module_name) {
         qc.invalidateQueries({ queryKey: QK.moduleLocks(module_name) });
       }
@@ -487,7 +517,6 @@ export function useForceReleaseLock(
     mutationFn: ({ module_test_id }) => forceReleaseLock(module_test_id),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: QK.activeLocks() });
-      qc.invalidateQueries({ queryKey: QK.otherActiveLocks() });
       if (module_name) {
         qc.invalidateQueries({ queryKey: QK.moduleLocks(module_name) });
       }
@@ -518,19 +547,6 @@ type UpdateStepResultVars = {
   remarks:       string;
   display_name:  string;
 };
-
-/**
- * Save a single step result.
- *
- * Invalidates:
- *  - dashboardSummaries / moduleCounts — so pass/fail bars update after submit
- *
- * executionContext is intentionally NOT invalidated: TestExecution initialises
- * local state once and manages it optimistically. A refetch would be discarded
- * by the hasInitializedForRef guard — pure wasted bandwidth.
- */
-// ── Bulk upsert (one DB round-trip for N steps) ───────────────────────────
-
 
 export function useBulkUpdateStepResults(
   module_name: string,
