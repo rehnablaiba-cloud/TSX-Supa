@@ -173,10 +173,6 @@ export type ModuleData = {
 
 // ── Test Execution ────────────────────────────────────────────────────────────
 
-/**
- * Step result merged from slim RPC + R2 client-side.
- * The SQL no longer JOINs test_steps — step fields come from r2GetTestSteps().
- */
 export type RawStepResult = {
   id:           string;
   status:       "pass" | "fail" | "pending";
@@ -700,8 +696,7 @@ export function fetchTestExecutionStepResults(
       r2GetTestSteps(revision_id),
     ]);
 
-    // Slim RPC — no test_steps JOIN, returns only result fields
-    const { data: srData, error: srError } = await supabase.rpc("get_step_results_slim", {
+    const { data: srData, error: srError } = await supabase.rpc("get_step_results", {
       p_module_name: module_name,
       p_step_ids:    stepOrder,
     });
@@ -712,7 +707,6 @@ export function fetchTestExecutionStepResults(
       ((srData ?? []) as any[]).map((r) => [r.test_steps_id, r])
     );
 
-    // Merge R2 step data client-side instead of JOINing in SQL
     return stepOrder
       .map((stepId): RawStepResult | null => {
         const step   = stepMap.get(stepId);
@@ -835,11 +829,10 @@ export function releaseLock(
   user_id:        string
 ): Promise<void> {
   return callRpc(async () => {
-    const { error } = await supabase
-      .from("test_locks")
-      .delete()
-      .eq("module_test_id", module_test_id)
-      .eq("user_id", user_id);
+    const { error } = await supabase.rpc("release_lock", {
+      p_module_test_id: module_test_id,
+      p_user_id:        user_id,
+    });
     if (error) console.error("[releaseLock]", error.message);
   });
 }
@@ -859,11 +852,10 @@ export function heartbeatLock(
   user_id:        string
 ): Promise<void> {
   return callRpc(async () => {
-    const { error } = await supabase
-      .from("test_locks")
-      .update({ locked_at: new Date().toISOString() })
-      .eq("module_test_id", module_test_id)
-      .eq("user_id", user_id);
+    const { error } = await supabase.rpc("heartbeat_lock", {
+      p_module_test_id: module_test_id,
+      p_user_id:        user_id,
+    });
     if (error) console.error("[heartbeatLock]", error.message);
   });
 }
@@ -1072,8 +1064,12 @@ export function insertTestStarted(
   display_name: string
 ): void {
   supabase
-    .from("audit_log")
-    .insert({ event_type: "test_started", module_name, test_name, display_name })
+    .rpc("insert_audit_event", {
+      p_event_type:   "test_started",
+      p_module_name:  module_name,
+      p_test_name:    test_name,
+      p_display_name: display_name,
+    })
     .then(({ error }) => {
       if (error) console.error("[audit_log] insertTestStarted error", error);
     });
@@ -1085,8 +1081,12 @@ export function insertTestFinished(
   display_name: string
 ): void {
   supabase
-    .from("audit_log")
-    .insert({ event_type: "test_finished", module_name, test_name, display_name })
+    .rpc("insert_audit_event", {
+      p_event_type:   "test_finished",
+      p_module_name:  module_name,
+      p_test_name:    test_name,
+      p_display_name: display_name,
+    })
     .then(({ error }) => {
       if (error) console.error("[audit_log] insertTestFinished error", error);
     });
