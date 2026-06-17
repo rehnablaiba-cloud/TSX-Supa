@@ -173,6 +173,10 @@ export type ModuleData = {
 
 // ── Test Execution ────────────────────────────────────────────────────────────
 
+/**
+ * Step result merged from slim RPC + R2 client-side.
+ * The SQL no longer JOINs test_steps — step fields come from r2GetTestSteps().
+ */
 export type RawStepResult = {
   id:           string;
   status:       "pass" | "fail" | "pending";
@@ -689,14 +693,15 @@ export function fetchTestExecutionContext(
 export function fetchTestExecutionStepResults(
   revision_id: string,
   module_name: string
-): Promise<RawStepResult[]> {
+): Promise<<RawStepResult[]> {
   return callRpc(async () => {
     const [stepOrder, r2Steps] = await Promise.all([
       r2GetStepOrder(revision_id),
       r2GetTestSteps(revision_id),
     ]);
 
-    const { data: srData, error: srError } = await supabase.rpc("get_step_results", {
+    // Slim RPC — no test_steps JOIN, returns only result fields
+    const { data: srData, error: srError } = await supabase.rpc("get_step_results_slim", {
       p_module_name: module_name,
       p_step_ids:    stepOrder,
     });
@@ -707,6 +712,7 @@ export function fetchTestExecutionStepResults(
       ((srData ?? []) as any[]).map((r) => [r.test_steps_id, r])
     );
 
+    // Merge R2 step data client-side instead of JOINing in SQL
     return stepOrder
       .map((stepId): RawStepResult | null => {
         const step   = stepMap.get(stepId);
