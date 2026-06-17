@@ -520,12 +520,18 @@ export const ActiveLockProvider = ({
 
     const beat = async () => {
       addLog("heartbeat", "pending", "Sending heartbeat...");
-      const { error } = await supabase.rpc("update_lock_heartbeat", {
-        p_module_test_id: module_test_id,
-        p_user_id: user_id,
-      });
+
+      // FIX: was supabase.rpc("update_lock_heartbeat", { p_module_test_id, p_user_id })
+      //      → PostgREST 404 because DB function typed p_user_id as uuid but JS
+      //        passes text. Direct UPDATE avoids the RPC param type mismatch.
+      const { error } = await supabase
+        .from("test_locks")
+        .update({ last_heartbeat: new Date().toISOString() })
+        .eq("module_test_id", module_test_id)
+        .eq("user_id", user_id);
+
       if (error) {
-        addLog("heartbeat", "error", `RPC failed: ${error.message}`);
+        addLog("heartbeat", "error", `Heartbeat failed: ${error.message}`);
       } else {
         addLog(
           "heartbeat",
@@ -590,16 +596,22 @@ export const ActiveLockProvider = ({
       addLog("rehydrate", "info", `Session: ${session.user.email}`);
       addLog("rehydrate", "pending", "Querying for active lock...");
 
-      const { data, error } = await supabase
+      // FIX: was .maybeSingle() which errors when the user has multiple lock
+      //      rows (can happen after a crash / race). Use limit(1) + order so
+      //      we always get at most one row without an error.
+      const { data: rows, error } = await supabase
         .from("test_locks")
         .select("module_test_id, user_id, last_heartbeat")
         .eq("user_id", session.user.id)
-        .maybeSingle();
+        .order("locked_at", { ascending: false })
+        .limit(1);
 
       if (error) {
         addLog("rehydrate", "error", `Query failed: ${error.message}`);
         return;
       }
+
+      const data = rows?.[0] ?? null;
 
       if (data) {
         const age = Date.now() - new Date(data.last_heartbeat).getTime();

@@ -812,9 +812,10 @@ export function fetchTestExecutionStepResults(
           },
         };
       })
-.filter((r): r is RawStepResult => r !== null);
-});
+      .filter((r): r is RawStepResult => r !== null);
+  });
 }
+
 // @deprecated Split into fetchTestExecutionContext + fetchTestExecutionStepResults.
 export function fetchTestExecutionData(
   module_test_id: string,
@@ -871,10 +872,14 @@ export function acquireLock(
       return { success: false, holder: (existing as any).locked_by_name };
     }
 
+    const now = new Date().toISOString();
+
     if (existing && (existing as any).user_id === user_id) {
+      // FIX: include last_heartbeat on refresh so the stale-lock trigger
+      //      never sees a NULL/stale timestamp on a lock we just re-acquired.
       const { error } = await supabase
         .from("test_locks")
-        .update({ locked_by_name: display_name, locked_at: new Date().toISOString() })
+        .update({ locked_by_name: display_name, locked_at: now, last_heartbeat: now })
         .eq("module_test_id", module_test_id)
         .eq("user_id", user_id);
       if (error) {
@@ -884,11 +889,13 @@ export function acquireLock(
       return { success: true };
     }
 
+    // FIX: include last_heartbeat on insert for the same reason.
     const { error } = await supabase.from("test_locks").insert({
       module_test_id,
       user_id,
       locked_by_name: display_name,
-      locked_at:      new Date().toISOString(),
+      locked_at:      now,
+      last_heartbeat: now,
     });
 
     if (error) {
@@ -906,15 +913,19 @@ export function acquireLock(
   });
 }
 
+// FIX: was supabase.rpc("release_lock", { p_module_test_id, p_user_id })
+//      → PostgREST 404 because the DB function typed p_user_id as uuid but JS
+//        passes text. Direct DELETE avoids the RPC param type mismatch entirely.
 export function releaseLock(
   module_test_id: string,
   user_id:        string
 ): Promise<void> {
   return callRpc(async () => {
-    const { error } = await supabase.rpc("release_lock", {
-      p_module_test_id: module_test_id,
-      p_user_id:        user_id,
-    });
+    const { error } = await supabase
+      .from("test_locks")
+      .delete()
+      .eq("module_test_id", module_test_id)
+      .eq("user_id", user_id);
     if (error) console.error("[releaseLock]", error.message);
   });
 }
@@ -929,15 +940,19 @@ export function forceReleaseLock(module_test_id: string): Promise<void> {
   });
 }
 
+// FIX: was supabase.rpc("heartbeat_lock", { p_module_test_id, p_user_id })
+//      → same uuid=text mismatch as release_lock above.
+//      Direct UPDATE on last_heartbeat is equivalent to what the RPC did.
 export function heartbeatLock(
   module_test_id: string,
   user_id:        string
 ): Promise<void> {
   return callRpc(async () => {
-    const { error } = await supabase.rpc("heartbeat_lock", {
-      p_module_test_id: module_test_id,
-      p_user_id:        user_id,
-    });
+    const { error } = await supabase
+      .from("test_locks")
+      .update({ last_heartbeat: new Date().toISOString() })
+      .eq("module_test_id", module_test_id)
+      .eq("user_id", user_id);
     if (error) console.error("[heartbeatLock]", error.message);
   });
 }
