@@ -175,6 +175,19 @@ const AppInner: React.FC = () => {
   }, [isAuthenticated, queryClient]); // eslint-disable-line react-hooks/exhaustive-deps
 
 
+  // Android hardware back: do not bypass the execution controller or its save/lock path.
+  useEffect(() => {
+    const handler = () => {
+      if (page === "execution") {
+        window.alert("Use the in-app test controls to leave execution safely.");
+      } else if (showSignup) setShowSignup(false);
+      else if (showReset) setShowReset(false);
+      else if (page !== "dashboard") setPage("dashboard");
+    };
+    window.addEventListener("testpro-native-back",handler);
+    return ()=>window.removeEventListener("testpro-native-back",handler);
+  }, [page,showSignup,showReset]);
+
   // ── Auth gate ───────────────────────────────────────────────────────────
   if (authLoading) {
     return (

@@ -74,3 +74,28 @@ pub extern "system" fn Java_com_testpro_rustapp_MainActivity_startServer(mut env
  let values=(||->jni::errors::Result<(String,String,String)>{Ok((env.get_string(&supabase)?.into(),env.get_string(&key)?.into(),env.get_string(&worker)?.into()))})();
  match values{Ok((s,k,w))=>launch(s,k,w).unwrap_or(-1),Err(_)=>-1}
 }
+ 
+// Native export integrity: validate supported report formats, sanitize filename,
+// return a SHA-256 digest of the exact bytes passed to Android's document picker.
+fn safe_report(name: &str, data: &[u8]) -> Option<(String,String)> {
+ use sha2::{Digest,Sha256};
+ if data.is_empty() || data.len()>32*1024*1024 { return None; }
+ let ext=name.rsplit_once('.')?.1.to_ascii_lowercase();
+ if !matches!(ext.as_str(),"pdf"|"doc"|"docx"|"csv"|"json"|"zip"|"xlsx"|"txt") { return None; }
+ if ext=="pdf" && !data.starts_with(b"%PDF-") { return None; }
+ if matches!(ext.as_str(),"docx"|"zip"|"xlsx") && !data.starts_with(b"PK") { return None; }
+ let stem=name.rsplit_once('.')?.0;
+ let stem:String=stem.chars().take(100).map(|c|if c.is_ascii_alphanumeric()||matches!(c,'_'|'-'|' '){c}else{'_'}).collect();
+ let stem=stem.trim();let stem=if stem.is_empty(){"TestPro"}else{stem};
+ Some((format!("{stem}.{ext}"),format!("{:x}",Sha256::digest(data))))
+}
+#[no_mangle]
+pub extern "system" fn Java_com_testpro_rustapp_MainActivity_validateExport(mut env:JNIEnv,_class:JClass,name:JString,bytes:jni::objects::JByteArray)->jni::sys::jstring {
+ let result=(||->Option<String>{let name:String=env.get_string(&name).ok()?.into();let data=env.convert_byte_array(&bytes).ok()?;let (name,hash)=safe_report(&name,&data)?;Some(json!({"name":name,"sha256":hash}).to_string())})();
+ match result.and_then(|s|env.new_string(s).ok()){Some(s)=>s.into_raw(),None=>std::ptr::null_mut()}
+}
+#[cfg(test)]
+mod export_tests {
+ use super::*;
+ #[test] fn validates_pdf_and_sanitizes(){let (n,h)=safe_report("../bad.pdf",b"%PDF-example").unwrap();assert_eq!(n,"___bad.pdf");assert_eq!(h.len(),64);assert!(safe_report("bad.pdf",b"wrong").is_none());assert!(safe_report("bad.exe",b"wrong").is_none());}
+}

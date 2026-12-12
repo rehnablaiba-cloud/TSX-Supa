@@ -35,6 +35,22 @@ jobs:
           for var in ANDROID_NDK_HOME ANDROID_NDK_ROOT ANDROID_NDK_PATH NDK_HOME; do
             echo "$var=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
           done
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Bundle original TestPro interface
+        working-directory: .
+        env:
+          TESTPRO_ANDROID: '1'
+        run: |
+          node testpro-android-rust/verify-public-config.cjs
+          npm ci
+          npm run build
+          test -f dist/index.html
+          mkdir -p testpro-android-rust/app/src/main/assets
+          cp -a dist/. testpro-android-rust/app/src/main/assets/
+          rm -f testpro-android-rust/app/src/main/assets/sw.js testpro-android-rust/app/src/main/assets/registerSW.js
       - name: Build Rust library
         run: |
           cargo install cargo-ndk --version 4.1.2 --locked
@@ -44,6 +60,6 @@ jobs:
         run: gradle --no-daemon :app:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: TestPro-Rust-Android
+          name: TestPro-Rust-Android-0.2.0
           path: testpro-android-rust/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error

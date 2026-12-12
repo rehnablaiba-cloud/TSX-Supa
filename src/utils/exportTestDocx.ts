@@ -1,3 +1,4 @@
+import { nativeExport } from "./androidNative";
 // src/utils/exportTestDocx.ts
 // Generates a DOCX test-execution sheet for a single test.
 // Layout: S.N. | Action [images] | Expected Result [images] | Result (OK ☐ / KO ☐) | Remarks
@@ -451,6 +452,8 @@ export async function exportTestDocx({
   });
 
   const blob = await Packer.toBlob(doc);
+  const nativeName = (s:string)=>s.replace(/[^a-z0-9_\-]/gi, '_');
+  if (nativeExport(blob, `${nativeName(moduleName)}_${nativeName(testName)}.docx`)) return;
   const url  = URL.createObjectURL(blob);
   const a    = document.createElement("a");
   const safe = (s: string) => s.replace(/[^a-z0-9_\-]/gi, "_");

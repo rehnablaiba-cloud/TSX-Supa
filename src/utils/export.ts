@@ -1,3 +1,4 @@
+import { nativeExport, isNativeAndroid } from "./androidNative";
 import jsPDF from "jspdf";
 import autoTable from "jspdf-autotable";
 
@@ -40,6 +41,7 @@ const pad2  = (n: number) => String(n).padStart(2, "0");
 const today = new Date().toISOString().split("T")[0];
 
 const download = (blob: Blob, filename: string) => {
+  if (nativeExport(blob, filename)) return;
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
   a.download = filename;
@@ -48,6 +50,7 @@ const download = (blob: Blob, filename: string) => {
 };
 
 const openPrintPreview = (doc: jsPDF, filename: string) => {
+  if (isNativeAndroid()) { nativeExport(doc.output('blob'), filename); return; }
   const pdfData = doc.output("datauristring");
   const html = `<!DOCTYPE html>
 <html><head>

@@ -29,7 +29,7 @@ const HEAVY_CHUNK_NAMES = [
 export default defineConfig({
   plugins: [
     react(),
-    VitePWA({
+    ...(process.env.TESTPRO_ANDROID === '1' ? [] : [VitePWA({
       registerType: "autoUpdate",
       workbox: {
         // manifestTransforms runs AFTER workbox enumerates all files.
@@ -71,7 +71,7 @@ export default defineConfig({
           },
         ],
       },
-    }),
+    })]),
   ],
 
   // ─── Build-time constants ────────────────────────────────────────────────
