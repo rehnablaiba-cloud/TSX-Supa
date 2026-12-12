@@ -32,12 +32,14 @@ jobs:
         run: |
           sdkmanager --version
           test -d "$ANDROID_HOME/ndk/27.2.12479018"
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          for var in ANDROID_NDK_HOME ANDROID_NDK_ROOT ANDROID_NDK_PATH NDK_HOME; do
+            echo "$var=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
+          done
       - name: Build Rust library
         run: |
-          cargo install cargo-ndk --locked
+          cargo install cargo-ndk --version 4.1.2 --locked
           cd rust
-          cargo ndk -t arm64-v8a -p 26 -o ../app/src/main/jniLibs build --release
+          cargo ndk -t arm64-v8a --platform 26 -o ../app/src/main/jniLibs build --release
       - name: Assemble APK
         run: gradle --no-daemon :app:assembleDebug
       - uses: actions/upload-artifact@v4
